@@ -1,9 +1,10 @@
 # NAEON — Approved sketch catalog
 
-**Version:** 1.25 · **Updated:** 2026-08-15  
+**Version:** 1.26 · **Updated:** 2026-11-28  
 **Rule:** this file lists **locked only**. In-review / draft / dump do not belong here.  
 Locked plates are **unique** (Tripo). Unnamed ground / scatter is not this catalog — `docs/design/WORLD_FILL.md` §3.1.  
-World density on Nex-Prime uses **existing** env/colony/prop slugs as code-first proxies. This revision does **not** add locked plates; hole counts below are unchanged.
+World density on Nex-Prime uses **existing** env/colony/prop slugs as code-first proxies. This revision does **not** add locked plates; hole counts below are unchanged.  
+`cybernex_interceptor` stays unbound (no UUID, no plate in `s3://neon/generations`). Working display name «Кречет», concept only: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md).
 
 Git ledger: [`docs/asset_positions.json`](../asset_positions.json) — **134 positions, 213 sheets**.  
 Locks: [`docs/design/approved_sketches.json`](approved_sketches.json) — **67 UUID + 58 dump IDs**, none invented.
@@ -164,7 +165,7 @@ Verified against the plate before bind.
 | Scout | GR | cinematic + ortho | `grot_scout` | `ada7fd55` / `0df4f683` (UUID, §A) |
 | Stealth | CX | cinematic + ortho | `cybernex_stealth` | `33ad6f0c` / `70a6d3e1` (UUID, §A; from dump `LsBZ6`) |
 | Stealth (class) | NEUT | ortho | `stealth_ship` | `LEThZ` |
-| Interceptor | CX | cinematic | `cybernex_interceptor` | unbound (`QdM8V` is gROT medium drone) |
+| Interceptor | CX | cinematic | `cybernex_interceptor` | unbound — concept / reference pending («Кречет»; [brief](ships/AVIAN_INTERCEPTOR_SCOUT.md); no UUID; `QdM8V` is gROT medium drone) |
 | Interceptor | GR | cinematic | `grot_interceptor` | `l6zkI` |
 | Sniper | CX | ortho | `cybernex_sniper_ship` | `82c99f90` + `307rv` |
 | Sniper | GR | cinematic + ortho | `grot_sniper` | `05073615` / `ad12b79f` (UUID, §A) |
@@ -210,7 +211,7 @@ Verified against the plate before bind.
 
 ## B. Locked in chat — dump file identified
 
-Chat-lock `file_id` null: **1** (`cybernex_interceptor` — `QdM8V` rebound to `grot_medium_drone`).
+Chat-lock `file_id` null: **1** (`cybernex_interceptor` — concept / reference pending, working display name «Кречет», no plate in `s3://neon/generations`, no locked UUID; `QdM8V` rebound to `grot_medium_drone`). Brief: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md). Avian stays the character form; this row is not a new faction.
 
 Unfactioned class plates (`sniper_ship`, `stealth_ship`, `logistic_drone`, `medium_drone`, `heavy_drone`, `heavy_assault`, `ownership_claim_beacon`, `support_logistics_vehicle`) stay templates, not faction hulls.
 
@@ -292,4 +293,5 @@ Title is noise. No matching dump plate after title-band pass of remaining `rende
 
 ## Not in this catalog
 
-Seating drafts. Superseded takes. Raw unclassified dump. S3 Index `generations/catalog.json`.
+Seating drafts. Superseded takes. Raw unclassified dump. S3 Index `generations/catalog.json`.  
+The «Кречет» brief is a concept on the unbound `cybernex_interceptor` row, not a lock.
