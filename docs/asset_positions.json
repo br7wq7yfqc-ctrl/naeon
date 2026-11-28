@@ -1417,7 +1417,7 @@
       "chat_lock": true,
       "file_id": null,
       "dump_key": null,
-      "notes": "QdM8V unbound — plate is gROT medium drone, not CX interceptor. Rebound to grot_medium_drone. Concept / reference pending, working display name Krechet; no plate and no UUID. Brief: docs/design/ships/AVIAN_INTERCEPTOR_SCOUT.md.",
+      "notes": "QdM8V unbound — plate is gROT medium drone, not CX interceptor. Rebound to grot_medium_drone. Concept / reference pending. Display name Krechet approved by owner 29.11.2026; no plate and no UUID. Brief: docs/design/ships/AVIAN_INTERCEPTOR_SCOUT.md.",
       "locked_uuids": []
     },
     "cybernex_fighter": {

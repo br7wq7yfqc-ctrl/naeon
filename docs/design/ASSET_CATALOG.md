@@ -1,10 +1,10 @@
 # NAEON — Approved sketch catalog
 
-**Version:** 1.26 · **Updated:** 2026-11-28  
+**Version:** 1.26 · **Updated:** 2026-11-29  
 **Rule:** this file lists **locked only**. In-review / draft / dump do not belong here.  
 Locked plates are **unique** (Tripo). Unnamed ground / scatter is not this catalog — `docs/design/WORLD_FILL.md` §3.1.  
 World density on Nex-Prime uses **existing** env/colony/prop slugs as code-first proxies. This revision does **not** add locked plates; hole counts below are unchanged.  
-`cybernex_interceptor` stays unbound (no UUID, no plate in `s3://neon/generations`). Working display name «Кречет», concept only: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md).
+`cybernex_interceptor` stays unbound (no UUID, no plate in `s3://neon/generations`). Display name «Кречет», approved by owner 29.11.2026. Status remains concept / reference pending: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md).
 
 Git ledger: [`docs/asset_positions.json`](../asset_positions.json) — **134 positions, 213 sheets**.  
 Locks: [`docs/design/approved_sketches.json`](approved_sketches.json) — **67 UUID + 58 dump IDs**, none invented.
@@ -211,7 +211,7 @@ Verified against the plate before bind.
 
 ## B. Locked in chat — dump file identified
 
-Chat-lock `file_id` null: **1** (`cybernex_interceptor` — concept / reference pending, working display name «Кречет», no plate in `s3://neon/generations`, no locked UUID; `QdM8V` rebound to `grot_medium_drone`). Brief: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md). Avian stays the character form; this row is not a new faction.
+Chat-lock `file_id` null: **1** (`cybernex_interceptor` — concept / reference pending, display name «Кречет» approved by owner 29.11.2026, no plate in `s3://neon/generations`, no locked UUID; `QdM8V` rebound to `grot_medium_drone`). Brief: [`ships/AVIAN_INTERCEPTOR_SCOUT.md`](ships/AVIAN_INTERCEPTOR_SCOUT.md). Avian stays the character form; this row is not a new faction.
 
 Unfactioned class plates (`sniper_ship`, `stealth_ship`, `logistic_drone`, `medium_drone`, `heavy_drone`, `heavy_assault`, `ownership_claim_beacon`, `support_logistics_vehicle`) stay templates, not faction hulls.
 

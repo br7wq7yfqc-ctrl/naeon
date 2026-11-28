@@ -2,7 +2,7 @@
 
 **Status:** concept / reference pending. No plate in `s3://neon/generations`. No locked UUID.  
 **Slot:** `cybernex_interceptor` (ledger chat-lock, `file_id` null). Do not mint a slug.  
-**Working display name:** «Кречет» (Kréchet, gyrfalcon). Pending owner approval.  
+**Display name:** «Кречет» (Kréchet, gyrfalcon). Approved by owner 29.11.2026.  
 **Faction:** Cybernex. Avian is the existing character form, not a ship faction.  
 **Catalog:** [`ASSET_CATALOG.md`](../ASSET_CATALOG.md) v1.26. `QdM8V` stays `grot_medium_drone`.
 
@@ -105,9 +105,9 @@ After lock: ortho plus that still, one mesh, Blender LOD and the Cybernex materi
 
 ## Лор
 
-**Статус:** черновик. Ждёт решения владельца. Источник — черновик KNIGA `/workspace/kniga/lore/avian_ship_krechet_draft.md`. Черновик лежит у автора лора, вне репозитория. Пластину в `s3://neon/generations` кладём после утверждения, вместе с UUID. До этого у слота UUID нет.
+**Статус:** черновик. Имя «Кречет» владелец утвердил 29.11.2026. Остальной текст секции ждёт решения владельца. Источник — черновик KNIGA `/workspace/kniga/lore/avian_ship_krechet_draft.md`. Черновик лежит у автора лора, вне репозитория. Пластину в `s3://neon/generations` кладём после утверждения, вместе с UUID. До этого у слота UUID нет.
 
-Рабочее имя корпуса — «Кречет». Слаг остаётся `cybernex_interceptor`.
+Имя корпуса — «Кречет». Слаг остаётся `cybernex_interceptor`.
 
 Корабль принадлежит эпохе после Разлома. В томе I романа его нет.
 
@@ -117,4 +117,4 @@ After lock: ortho plus that still, one mesh, Blender LOD and the Cybernex materi
 
 Длина около 24 м, размах раскрытых стабилизаторов около 16 м. Корпус легче многоместного `cybernex_heavy_fighter` и одноместный. Стабилизаторы складываются на входе в атмосферу. Под носом две импульсные пушки. Они делят один уже существующий модуль оружия, и урон остаётся числом этого модуля.
 
-Тёмная окраска — разведывательная ливрея птичьей линии внутри палитры Кибернекса. Швы остаются циан. Корабль остаётся Кибернексом. В каноне форм Avian — следопыты и вестники, а `cybernex_avian_pathfinder` — персонаж. CX-HELIX остаётся стражем с птичьим уклоном каркаса. Черновик называет пилота только формой, без личного имени. Полярный ястреб и белая сова остаются первыми носителями Пантеона. «Кречет» — рабочее имя этого корпуса.
+Тёмная окраска — разведывательная ливрея птичьей линии внутри палитры Кибернекса. Швы остаются циан. Корабль остаётся Кибернексом. В каноне форм Avian — следопыты и вестники, а `cybernex_avian_pathfinder` — персонаж. CX-HELIX остаётся стражем с птичьим уклоном каркаса. Черновик называет пилота только формой, без личного имени. Полярный ястреб и белая сова остаются первыми носителями Пантеона. «Кречет» — имя этого корпуса. Владелец утвердил его 29.11.2026.

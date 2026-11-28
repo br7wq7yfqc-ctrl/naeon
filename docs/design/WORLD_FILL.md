@@ -282,7 +282,7 @@ bodies already in memory (ARK) and does not wait on G2.
 
 Дыры с названием в каталоге (не выдумка):
 
-- CX interceptor: `cybernex_interceptor` — unbound (`QdM8V` ушёл на `grot_medium_drone`). Концепт без пластины и без UUID: `docs/design/ships/AVIAN_INTERCEPTOR_SCOUT.md` (рабочее имя «Кречет»).
+- CX interceptor: `cybernex_interceptor` — unbound (`QdM8V` ушёл на `grot_medium_drone`). Концепт без пластины и без UUID: `docs/design/ships/AVIAN_INTERCEPTOR_SCOUT.md` (имя «Кречет», утверждено владельцем 29.11.2026).
 - Heavy tank hull: нет; есть только `cx-tank-gun` / `gr-tank-gun`.
 - Unfactioned class plates = templates, не фракционный корпус.
 - Арена-структура в ledger: `tower_iouter_mid_inhibi` («TOWER IOUTER I MID I INHIBI»). Отдельных inhib/core slug нет.
