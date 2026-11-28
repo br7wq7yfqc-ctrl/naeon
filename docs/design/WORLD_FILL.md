@@ -262,7 +262,7 @@ bodies already in memory (ARK) and does not wait on G2.
 
 ## 6. Каталог — дыры (факты 2026-08-15, перечитаны 2026-08-17, не новый catalog)
 
-Источник: `docs/design/ASSET_CATALOG.md` v1.25 + `docs/asset_positions.json` v2.1. Цифры **не сводить**. SITE_* / UUID не чеканить. Пересчёт `items` 2026-08-17: **137** позиций, `bound_sheets` **213** — без изменения.
+Источник: `docs/design/ASSET_CATALOG.md` v1.26 + `docs/asset_positions.json` v2.1. Цифры **не сводить**. SITE_* / UUID не чеканить. Пересчёт `items` 2026-08-17: **137** позиций, `bound_sheets` **213** — без изменения. v1.26 не закрывает дыру перехватчика и не добавляет UUID.
 
 | Документ | Что пишет |
 |----------|-----------|
@@ -282,7 +282,7 @@ bodies already in memory (ARK) and does not wait on G2.
 
 Дыры с названием в каталоге (не выдумка):
 
-- CX interceptor: `cybernex_interceptor` — unbound (`QdM8V` ушёл на `grot_medium_drone`).
+- CX interceptor: `cybernex_interceptor` — unbound (`QdM8V` ушёл на `grot_medium_drone`). Концепт без пластины и без UUID: `docs/design/ships/AVIAN_INTERCEPTOR_SCOUT.md` (имя «Кречет», утверждено владельцем 29.11.2026).
 - Heavy tank hull: нет; есть только `cx-tank-gun` / `gr-tank-gun`.
 - Unfactioned class plates = templates, не фракционный корпус.
 - Арена-структура в ledger: `tower_iouter_mid_inhibi` («TOWER IOUTER I MID I INHIBI»). Отдельных inhib/core slug нет.
