@@ -514,11 +514,11 @@ func _take_shots() -> void:
 		for f in 20:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face.png" % hid))
-		# dedicated face close-ups: front / 3/4 / profile (eyes check)
-		for fv in [["front", 0.0], ["34", 0.7], ["profile", PI * 0.5]]:
-			_focus = _turntables[i].global_position + Vector3(0, hh * 0.905, 0)
+		# dedicated face close-ups: front / 3/4 / profile (eyes check) + nose macro
+		for fv in [["front", 0.0, 0.6, 0.905, 0.0], ["34", 0.7, 0.6, 0.905, 0.0], ["profile", PI * 0.5, 0.6, 0.905, 0.0], ["nose", 0.3, 0.32, 0.868, 0.17]]:
+			_focus = _turntables[i].global_position + Vector3(0, hh * fv[3], 0) + _turntables[i].global_transform.basis.z * fv[4]
 			_focus_target = _focus
-			_dist = 0.6
+			_dist = fv[2]
 			_yaw = fv[1]
 			_pitch = -0.03
 			_update_cam()

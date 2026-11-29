@@ -13,6 +13,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, name, height, out_dir, render_dir = argv[0], argv[1], float(argv[2]), argv[3], argv[4]
 LOD1 = int(argv[5]) if len(argv) > 5 else 15000
 EYES_CFG = argv[6] if len(argv) > 6 else ""
+# edited textures would otherwise be re-packed as PNG (LOD0 17.8 -> 38.6 MB); JPEG q90 keeps them close to the Tripo source size
+IMG_FMT = os.environ.get("HERO_IMG_FMT", "JPEG"); IMG_Q = int(os.environ.get("HERO_IMG_Q", "90"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -122,7 +124,8 @@ def export(path):
     arm.data.pose_position = "POSE"
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                               export_apply=False, export_skins=True, export_animations=True,
-                              export_animation_mode="ACTIONS", export_image_format="AUTO", export_force_sampling=True,
+                              export_animation_mode="ACTIONS", export_image_format=IMG_FMT, export_image_quality=IMG_Q,
+                              export_force_sampling=True,
                               **({"export_vertex_color": "ACTIVE", "export_active_vertex_color_when_no_material": True}
                                  if obj.data.color_attributes.get("fur") else {}))
 
@@ -173,6 +176,9 @@ def face_shots(tag):
     shot(f"{name}_face_34{tag}.png", (h * 0.36, -h * 0.42, h * 0.91), hc, lens=100)
     shot(f"{name}_face_profile{tag}.png", (h * 0.55, -0.06, h * 0.905), hc, lens=100)
     shot(f"{name}_eye_macro{tag}.png", (h * 0.10, -h * 0.30, h * 0.915), (0.03, -0.09, h * 0.908), lens=100)
+    shot(f"{name}_eye_macro_L{tag}.png", (-h * 0.10, -h * 0.30, h * 0.915), (-0.03, -0.09, h * 0.908), lens=100)
+    shot(f"{name}_eye_profile{tag}.png", (h * 0.30, -0.10, h * 0.91), (0.05, -0.10, h * 0.908), lens=100)
+    shot(f"{name}_nose_macro{tag}.png", (h * 0.06, -h * 0.30, h * 0.885), (0.0, -0.19, h * 0.866), lens=100)
 
 HCFG = json.load(open(EYES_CFG)) if EYES_CFG else {}
 if HCFG.get("lean_fix"):
@@ -188,7 +194,14 @@ if HCFG.get("eyes"):
     protect, rep_eyes = hero_eyes.add_eyes(obj, arm, HCFG)
     info["eyes"] = rep_eyes
     eye_objs = [o for o in sc.objects if o.name.startswith("eye_")]
+if HCFG.get("nose") is not None:
+    import hero_nose
+    p_n, info["nose"] = hero_nose.add_nose(obj, HCFG)
+    protect = set(protect) | p_n
+if HCFG.get("eyes") or HCFG.get("nose") is not None:
     face_shots("_after")
+if os.environ.get("HERO_PREVIEW"):   # quick iteration: face renders only, no export
+    print("HERO_INFO " + json.dumps(info)); sys.exit(0)
 if HCFG.get("fur_mask") is not None:
     import hero_fur_mask
     info["fur_mask"] = hero_fur_mask.add_fur_mask(obj, HCFG)

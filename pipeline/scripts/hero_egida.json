@@ -35,5 +35,26 @@
   "metal_max": 0.15,
   "lum_min": 0.32,
   "eye_clear_m": 0.024
+ },
+ "a_out": 0.018,
+ "yaw_out_deg": 8,
+ "cornea_bulge": 0.35,
+ "ruv_ratio": 1.05,
+ "near_check_scale": 1.35,
+ "rim_percentile": 0.7,
+ "lid_falloff_m": 0.008,
+ "nose": {
+  "radius": 0.045,
+  "lum_max": 0.36,
+  "nostril_dx": 0.0105,
+  "nostril_dz": -0.0055,
+  "nostril_rx": 0.0058,
+  "nostril_rz": 0.0032,
+  "nostril_tilt_deg": -25,
+  "nostril_depth": 0.0032,
+  "cell_m": 0.0011,
+  "rough": 0.46,
+  "normal_strength": 0.5,
+  "z_min_rel": -0.022
  }
 }

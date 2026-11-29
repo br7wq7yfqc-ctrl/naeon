@@ -67,3 +67,11 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
 - LOD1: когти (дистальные фаланги пальцев рук и пальцы ног) защищены от децимации.
 - Экспорт идёт в POSE-режиме (в REST экспорт с force_sampling запекал плоские анимации).
 - `pipeline/scripts/hero_detail_shots.py` — рендеры кистей, стоп/подошв и бега сбоку для проверки LOD.
+
+## Полировка 2 (нос, глаза в профиль, вес)
+- `pipeline/scripts/hero_nose.py` (`"nose"` в hero cfg): уплотняет мочку носа, вылепливает ноздри, пишет в Color/ORM/NormalGL
+  кожистый «булыжный» рисунок, roughness ≈0.42–0.55, metal 0, AO в ноздрях; снимает глянец/циан на спинке носа.
+- Глаза: `a_out` (шире наружный угол), `yaw_out_deg` (ось яблока чуть наружу), `cornea_bulge` (купол роговицы),
+  `ruv_ratio`, `rim_percentile` + веки «ложатся» на яблоко (`lid_falloff_m`) — радужка читается в профиль.
+- Экспорт текстур JPEG q90 (`HERO_IMG_FMT`/`HERO_IMG_Q`): Эгида LOD0 38.6 → 9.9 МБ, LOD1 14.0 → 3.4 МБ.
+- Быстрый предпросмотр лица без экспорта: `HERO_PREVIEW=1`. Shots: добавлен `viewer_<id>_face_nose.png`.

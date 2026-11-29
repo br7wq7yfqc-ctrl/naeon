@@ -38,6 +38,10 @@ def shot(fn, loc, tgt, lens=85, ortho=0.0):
 def bpos(n):
     b = arm.pose.bones[n]; return arm.matrix_world @ b.head
 arm.data.pose_position = "REST"; bpy.context.view_layer.update()
+hc = arm.matrix_world @ arm.pose.bones["mixamorig:Head"].head
+shot("face_34", hc + Vector((0.42, -0.55, 0.08)), hc + Vector((0, -0.07, 0.06)), lens=85)
+shot("nose", hc + Vector((0.10, -0.55, -0.02)), hc + Vector((0, -0.19, -0.01)), lens=100)
+shot("torso", hc + Vector((0.3, -1.4, -0.35)), hc + Vector((0, 0, -0.4)), lens=60)
 for side in ("Right", "Left"):
     hp = bpos(f"mixamorig:{side}HandMiddle2")
     s = 1 if hp.x > 0 else -1

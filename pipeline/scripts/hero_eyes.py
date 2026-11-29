@@ -54,6 +54,11 @@ def _eye_material(name, img):
 
 def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     a, bu, bl = cfg.get("a", 0.0165), cfg.get("b_up", 0.0095), cfg.get("b_low", 0.0075)
+    a_out = cfg.get("a_out", a)                      # outer (lateral) half width; > a opens the lateral corner
+    yaw_out = math.radians(cfg.get("yaw_out_deg", 0.0))   # eyeball axis turned outward (iris readable in profile)
+    bulge = cfg.get("cornea_bulge", 0.0)             # cornea dome height, fraction of the eyeball depth radius
+    fwd = cfg.get("forward_m", 0.0)                  # bring the eyeball forward (m)
+    near_scale = cfg.get("near_check_scale", 1.6)
     tilt = math.radians(cfg.get("tilt_deg", 20.0))
     rim_dark = cfg.get("rim_dark", 0.04)
     mw = obj.matrix_world.copy(); mwi = mw.inverted()
@@ -98,7 +103,8 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
             d = p - c; du, dv, dn = d.dot(u), d.dot(v), d.dot(n)
             if dn < -0.02 or dn > 0.02: return 99.0
             b = bu if dv > 0 else bl
-            return (du / (a * scale)) ** 2 + (dv / (b * scale)) ** 2
+            aa = a_out if du > 0 else a
+            return (du / (aa * scale)) ** 2 + (dv / (b * scale)) ** 2
 
         # 0) densify the local mesh so the opening is a smooth almond, not a polygon of big faces
         for _ in range(2):
@@ -120,29 +126,65 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         for vv in bnd:
             p = mw @ vv.co; du, dv, dn = local(p)
             b = bu if dv > 0 else bl
-            th = math.atan2(dv / b, du / a)
+            aa = a_out if du > 0 else a
+            th = math.atan2(dv / b, du / aa)
             bb = bu if math.sin(th) > 0 else bl
             # almond: sharpen corners slightly
-            cu = a * math.cos(th); cv = bb * math.sin(th) * (1 - 0.18 * math.cos(th) ** 2)
+            cu = aa * math.cos(th); cv = bb * math.sin(th) * (1 - 0.18 * math.cos(th) ** 2)
             newp = c + u * cu + v * cv + n * dn
             vv.co = mwi @ newp
             rim.append((cu, cv, dn)); rim_v.append(vv)
         insides.append(inside)
-        # 3) eyeball: ellipsoid, push back until every rim point is >= 1 mm in front of it
-        Ruv, Rn = a * 1.18, a * cfg.get("depth_ratio", 0.9)   # deep enough to fill the opening from the side
-        k = 0.0
-        for (cu, cv, dn) in rim:
-            r = min(1.0, math.hypot(cu, cv) / Ruv)
-            surf = Rn * math.sqrt(max(0.0, 1 - r * r))   # eyeball surface offset relative to its centre
-            k = max(k, surf - dn + 0.001)
-        for vv in bm.verts:                               # never poke through the surrounding lids/brow
-            p = mw @ vv.co
-            if inside(p, 1.35) >= 1.0: continue
-            du, dv, dn = local(p)
-            r = math.hypot(du, dv) / Ruv
-            if r >= 1.0: continue
-            k = max(k, Rn * math.sqrt(1 - r * r) - dn + 0.0005)
-        centre = c - n * k
+        # 3) eyeball: ellipsoid in its own frame (axis n_e turned outward by yaw_out), centred on the opening,
+        #    pushed back along n_e until rim/lid points are in front of it
+        Ruv, Rn = (a + a_out) * 0.5 * cfg.get("ruv_ratio", 1.18), (a + a_out) * 0.5 * cfg.get("depth_ratio", 0.9)
+        c0 = c + u * (a_out - a) * 0.5
+        lat_o = u * math.cos(tilt) - v * math.sin(tilt)       # u without the tilt = lateral outward
+        n_e = (n * math.cos(yaw_out) + lat_o.normalized() * math.sin(yaw_out)).normalized()
+        u_e = (u - n_e * u.dot(n_e)).normalized(); v_e = n_e.cross(u_e).normalized()
+        if v_e.dot(v) < 0: v_e = -v_e
+
+        def eframe(p):
+            d = p - c0
+            return d.dot(u_e), d.dot(v_e), d.dot(n_e)
+
+        def need(p, margin):
+            x, y, z = eframe(p)
+            r = math.hypot(x, y) / Ruv
+            if r >= 1.0: return 0.0
+            zc = math.sqrt(1 - r * r)
+            return Rn * zc - z + margin
+        # depth: lids conform to the eyeball. k = percentile of what each rim point needs; rim points the eyeball
+        # would poke through are pushed forward onto it (with a soft falloff to their neighbours)
+        needs = sorted(need(mw @ vv.co, 0.0008) for vv in rim_v)
+        k = needs[min(len(needs) - 1, int(len(needs) * cfg.get("rim_percentile", 1.0)))] if needs else 0.0
+        k_rim_max = needs[-1] if needs else 0.0
+        k -= fwd
+        # every skin vertex over the eyeball footprint that the ball would poke through is lifted onto it (+0.6 mm);
+        # neighbours follow with a smooth falloff -> eyelids drape over the ball, opening keeps its almond shape
+        region = [vv for vv in bm.verts if inside(mw @ vv.co, 2.6) < 1.0]
+        pushes = []
+        for vv in region:
+            pw = mw @ vv.co
+            d = need(pw, 0.0006) - k
+            if d > 0: pushes.append((vv, pw.copy(), d))
+        fall = cfg.get("lid_falloff_m", 0.006); moved = 0
+        pushed = {id(vv) for vv, _, _ in pushes}
+        for vv, pw, d in pushes:
+            vv.co = mwi @ (pw + n_e * d); moved += 1
+        for vv in region:
+            if id(vv) in pushed: continue
+            pw = mw @ vv.co; best = 0.0
+            for (_, pp, d) in pushes:
+                dist = (pw - pp).length
+                if dist < fall:
+                    t = 1 - dist / fall
+                    best = max(best, d * t * t * (3 - 2 * t))
+            if best > 0:
+                vv.co = mwi @ (pw + n_e * best); moved += 1
+        dbg = {"k_rim_max": round(k_rim_max, 4), "k_used": round(k, 4), "lid_verts_moved": moved,
+               "max_push_mm": round(max([d for _, _, d in pushes], default=0) * 1000, 1)}
+        centre = c0 - n_e * k
         # 3b) socket: extrude the lid rim inwards down onto the eyeball so oblique/profile views never see
         #     through the opening into the (empty) head shell
         rim_set = set(rim_v)
@@ -150,20 +192,27 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         if redges:
             ext = bmesh.ops.extrude_edge_only(bm, edges=redges)
             for nv in [g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]:
-                p = mw @ nv.co; du, dv, dn = local(p)
-                r = min(0.98, math.hypot(du, dv) / Ruv)
+                p = mw @ nv.co; x, y, z = eframe(p)
+                r = min(0.98, math.hypot(x, y) / Ruv)
                 target = -k + Rn * math.sqrt(1 - r * r) - 0.0015
-                q = c + u * du * 0.92 + v * dv * 0.92 + n * target
+                q = c0 + u_e * x * 0.92 + v_e * y * 0.92 + n_e * target
                 nv.co = mwi @ q
             for f in [g for g in ext["geom"] if isinstance(g, bmesh.types.BMFace)]:
-                fc = mw @ f.calc_center_median(); axis = c + n * (fc - c).dot(n)
+                fc = mw @ f.calc_center_median(); axis = c0 + n_e * (fc - c0).dot(n_e)
                 if (mw.to_3x3() @ f.normal).dot(axis - fc) < 0:
                     f.normal_flip()
             bm.normal_update()
         bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1.0)
         eye = bpy.context.active_object; eye.name = f"eye_{'L' if side < 0 else 'R'}"
         bpy.ops.object.shade_smooth()
-        R = Matrix((u, v, n)).transposed().to_4x4()   # local X=u, Y=v, Z=n (pupil at +Z pole)
+        if bulge > 0:   # cornea dome over the iris (front cap, |angle| < ~50 deg)
+            c50 = math.cos(math.radians(50))
+            for ev in eye.data.vertices:
+                z = ev.co.z
+                if z > c50:
+                    t = (z - c50) / (1 - c50)
+                    ev.co.z = z + bulge * t * t
+        R = Matrix((u_e, v_e, n_e)).transposed().to_4x4()   # local X=u, Y=v, Z=n (pupil at +Z pole)
         eye.matrix_world = Matrix.Translation(centre) @ R @ Matrix.Diagonal((Ruv, Ruv, Rn, 1.0))
         bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
         if eye_mat is None:
@@ -172,7 +221,8 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         vg = eye.vertex_groups.new(name=head_bone); vg.add(list(range(len(eye.data.vertices))), 1.0, "REPLACE")
         mod = eye.modifiers.new("Armature", "ARMATURE"); mod.object = arm
         mw_eye = eye.matrix_world.copy(); eye.parent = arm; eye.matrix_world = mw_eye
-        report.append({"eye": eye.name, "surface": [round(x, 4) for x in c], "depth_k": round(k, 4), "rim_verts": len(rim)})
+        report.append({"eye": eye.name, "surface": [round(x, 4) for x in c], "depth_k": round(k, 4), "rim_verts": len(rim),
+                       "yaw_out_deg": round(math.degrees(yaw_out), 1), "bulge": bulge, **dbg})
         # 4) paint a dark lid margin into the base colour (UV raster of faces in the ring)
         if tex is not None and uv_layer is not None:
             for f in bm.faces:
