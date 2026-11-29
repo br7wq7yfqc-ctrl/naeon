@@ -49,3 +49,69 @@ def erase(obj, arm, dc):
     img.pixels[:] = C.ravel(); img.pack()
     arm.data.pose_position = "POSE"
     return {"red_faces": len(red), "erased_faces": len(faces), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill]}
+
+
+def _face_px(p, uvl, W, H):
+    """(rows, cols) of texels inside the face's UV polygon (fan triangulated); None if it wraps/huge."""
+    t = np.array([(uvl[li].uv.x % 1 * W, uvl[li].uv.y % 1 * H) for li in p.loop_indices])
+    x0, y0 = np.floor(t.min(0)).astype(int); x1, y1 = np.ceil(t.max(0)).astype(int) + 1
+    if x1 - x0 > W * 0.05 or y1 - y0 > H * 0.05: return None
+    xs, ys = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5); inside = np.zeros(xs.shape, bool)
+    for i in range(1, len(t) - 1):
+        a, b, c = t[0], t[i], t[i + 1]
+        d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(d) < 1e-9: continue
+        l1 = ((b[1] - c[1]) * (xs - c[0]) + (c[0] - b[0]) * (ys - c[1])) / d
+        l2 = ((c[1] - a[1]) * (xs - c[0]) + (a[0] - c[0]) * (ys - c[1])) / d
+        e = 0.6 / max(1.0, np.abs(t.max(0) - t.min(0)).max())   # ~half-texel slack against seams
+        inside |= (l1 >= -e) & (l2 >= -e) & (l1 + l2 <= 1 + e)
+    r, c = np.nonzero(inside)
+    return (r + y0) % H, (c + x0) % W
+
+
+def fur_matte(obj, mc):
+    """Felix: Tripo baked the fur as metallic/glossy. Texels of fur-mask faces (vertex colour 'fur' > thr):
+    roughness >= rough_min, metal <= metal_max (ORM: G rough, B metal)."""
+    me = obj.data; att = me.color_attributes.get("fur")
+    if att is None: return {"err": "no fur attr"}
+    fv = np.array([d.color[0] for d in att.data])
+    img = next(i for i in bpy.data.images if i.name.lower().startswith("orm"))
+    W, H = img.size; O = np.array(img.pixels[:], np.float32).reshape(H, W, 4); uvl = me.uv_layers.active.data
+    thr = mc.get("thr", 0.5); n = 0; nf = 0
+    for p in me.polygons:
+        if fv[list(p.vertices)].mean() < thr: continue
+        px = _face_px(p, uvl, W, H)
+        if px is None: continue
+        O[px[0], px[1], 1] = np.maximum(O[px[0], px[1], 1], mc.get("rough_min", 0.8))
+        O[px[0], px[1], 2] = np.minimum(O[px[0], px[1], 2], mc.get("metal_max", 0.05)); n += len(px[0]); nf += 1
+    img.pixels[:] = O.ravel(); img.pack()
+    return {"faces": nf, "texels": n}
+
+
+def tone_erase(obj, arm, regions):
+    """Paint out dark streaks (Ursus tear tracks/scar) or a light streak (Medoed nose bridge) in Color.
+    region: {"c":[x,z], "rx":.., "z":[zlo,zhi], "hole":r (skip faces within r of c, e.g. the eye), "y_max":..,
+    "mode":"dark"|"light", "k":1.35 (outlier factor vs region median luminance), "blend":0.85}"""
+    arm.data.pose_position = "REST"; bpy.context.view_layer.update()
+    img = next(i for i in bpy.data.images if i.name.lower().startswith("color"))
+    W, H = img.size; C = np.array(img.pixels[:], np.float32).reshape(H, W, 4)
+    me = obj.data; uvl = me.uv_layers.active.data; mw = obj.matrix_world; rep = []
+    for rg in regions:
+        cx, cz = rg["c"]; pxs = []
+        for p in me.polygons:
+            w = mw @ p.center
+            if abs(w.x - cx) > rg["rx"] or not (rg["z"][0] <= w.z <= rg["z"][1]) or w.y > rg.get("y_max", 0.0): continue
+            if rg.get("hole") and ((w.x - cx) ** 2 + (w.z - cz) ** 2) ** 0.5 < rg["hole"]: continue
+            px = _face_px(p, uvl, W, H)
+            if px is not None: pxs.append(px)
+        if not pxs: rep.append(0); continue
+        R = np.concatenate([a[0] for a in pxs]); Cc = np.concatenate([a[1] for a in pxs])
+        col = C[R, Cc, :3]; lum = col @ np.array([0.299, 0.587, 0.114]); med = np.median(lum); k = rg.get("k", 1.35)
+        bad = lum < med / k if rg.get("mode", "dark") == "dark" else lum > med * k
+        good = col[~bad]; fill = np.median(good, 0) if len(good) else col.mean(0)
+        b = rg.get("blend", 0.85)
+        scaled = col[bad] * (med / np.maximum(lum[bad], 1e-3))[:, None]
+        C[R[bad], Cc[bad], :3] = np.clip(b * fill + (1 - b) * scaled, 0, 1)
+        rep.append(int(bad.sum()))
+    img.pixels[:] = C.ravel(); img.pack(); arm.data.pose_position = "POSE"
+    return rep

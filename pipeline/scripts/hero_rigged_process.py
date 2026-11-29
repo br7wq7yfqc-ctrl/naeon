@@ -180,6 +180,7 @@ def eye_target():
     ex = sum(abs(e[0]) for e in HCFG["eyes"]) / 2; ez = sum(e[1] for e in HCFG["eyes"]) / 2
     pts = world_verts()
     near = [p.y for p in pts if abs(abs(p.x) - ex) < 0.012 and abs(p.z - ez) < 0.012]
+    print("EYE_TARGET", round(ex, 4), round(min(near), 4) if near else None, round(ez, 4), len(near))
     return ex, (min(near) if near else -0.08), ez
 
 
@@ -192,12 +193,14 @@ def face_shots(tag):
     shot(f"{name}_face_34L{tag}.png", (-h * 0.36, -h * 0.42, h * 0.91), hc, lens=100)
     shot(f"{name}_face_profileL{tag}.png", (-h * 0.55, -0.06, h * 0.905), hc, lens=100)
     ex, ey, ez = eye_target(); k = h / 1.85        # per-hero eye framing (egida offsets scaled by height)
+    arm.data.pose_position = "REST"; bpy.context.view_layer.update()   # world_verts() leaves POSE on
     for sx, sfx in ((1, ""), (-1, "_L")):
         shot(f"{name}_eye_macro{sfx}{tag}.png", (sx * (ex + 0.138 * k), ey - 0.475 * k, ez + 0.013 * k), (sx * (ex - 0.017 * k), ey - 0.01, ez), lens=100)
     for sx, sfx in ((1, ""), (-1, "L")):
         shot(f"{name}_eye_profile{sfx}{tag}.png", (sx * (ex + 0.508 * k), ey - 0.02 * k, ez), (sx * (ex + 0.003), ey - 0.02 * k, ez), lens=100)
     shot(f"{name}_eyes_front_macro{tag}.png", (0, ey - 0.01 - 0.65 * k, ez), (0, ey - 0.01, ez), lens=135)
-    shot(f"{name}_nose_macro{tag}.png", (h * 0.06, -h * 0.30, h * 0.885), (0.0, -0.19, h * 0.866), lens=100)
+    nt = (info.get("nose") or {}).get("tip") or (0.0, ey - 0.11 * k, ez - 0.078 * k)
+    shot(f"{name}_nose_macro{tag}.png", (nt[0] + 0.111 * k, nt[1] - 0.365 * k, nt[2] + 0.035 * k), tuple(nt), lens=100)
 
 HCFG = json.load(open(EYES_CFG)) if EYES_CFG else {}
 if HCFG.get("lean_fix"):
@@ -241,6 +244,10 @@ if HCFG.get("matte"):   # plastic-looking fur: raise roughness on non-metal texe
 if HCFG.get("decal_erase"):
     import hero_decal
     info["decal_erase"] = hero_decal.erase(obj, arm, HCFG["decal_erase"])
+if HCFG.get("fur_matte") or HCFG.get("tone_erase"):
+    import hero_decal
+    if HCFG.get("fur_matte"): info["fur_matte"] = hero_decal.fur_matte(obj, HCFG["fur_matte"])
+    if HCFG.get("tone_erase"): info["tone_erase"] = hero_decal.tone_erase(obj, arm, HCFG["tone_erase"])
 if HCFG.get("eyes"):
     hero_eyes.finalize_for_export()
 export(os.path.join(out_dir, f"{name}_lod0.glb"))

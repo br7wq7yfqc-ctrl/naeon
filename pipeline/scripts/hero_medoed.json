@@ -70,5 +70,22 @@
  "neutral_amt": 0.92,
  "wet_amt": 0.0,
  "rim_low_span": 0.3,
- "facing_rot_deg": -90
+ "facing_rot_deg": -90,
+ "tone_erase": [
+  {
+   "c": [
+    0.0,
+    1.37
+   ],
+   "rx": 0.028,
+   "z": [
+    1.343,
+    1.415
+   ],
+   "y_max": -0.08,
+   "mode": "light",
+   "k": 1.5,
+   "blend": 0.8
+  }
+ ]
 }
