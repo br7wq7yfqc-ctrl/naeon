@@ -140,7 +140,8 @@ def tone_erase(obj, arm, regions):
             if px is not None: pxs.append(px)
         if not pxs: rep.append(0); continue
         R = np.concatenate([a[0] for a in pxs]); Cc = np.concatenate([a[1] for a in pxs])
-        col = C[R, Cc, :3]; lum = col @ np.array([0.299, 0.587, 0.114]); med = np.median(lum); k = rg.get("k", 1.35)
+        col = C[R, Cc, :3]; lum = col @ np.array([0.299, 0.587, 0.114]); k = rg.get("k", 1.35)
+        med = np.percentile(lum, rg.get("ref_pct", 50))   # light streak covering most of the region: use a low percentile
         bad = lum < med / k if rg.get("mode", "dark") == "dark" else lum > med * k
         good = col[~bad]; fill = np.median(good, 0) if len(good) else col.mean(0)
         b = rg.get("blend", 0.85)
