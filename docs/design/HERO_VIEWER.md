@@ -49,3 +49,12 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
 - Blender: `pipeline/scripts/hero_rigged_process.py` — масштаб и поворот через корень арматуры (кривые анимаций не трогаются),
   центрирование горизонтального смещения Hips (Tripo in-place оставляет константный сдвиг у run), LOD1 ~15k с весами.
 - Первым так сделана Эгида (`hero_egida_lod0/1.glb`); v1 лежит в `local/heroes/v1/`.
+
+## Глаза (открытые веки + 3D-глазные яблоки)
+`pipeline/scripts/hero_eyes.py` вызывается из `hero_rigged_process.py`, если 7-м аргументом передан JSON (пример: `pipeline/scripts/eyes_egida.json`):
+локально уплотняет сетку вокруг глаза, вырезает миндалевидный разрез (a, b_up, b_low, tilt), выравнивает край век по кривой,
+делает «гнездо» (экструзия края внутрь до яблока — в профиль не видно пустоты головы), рисует тёмную кромку век и
+обесцвечивает старый циановый оттенок щели в Color, делает веки матовыми в ORM; добавляет эллипсоидные яблоки
+(янтарная радужка, зрачок, лимбальное кольцо, roughness 0.08 + clearcoat → KHR_materials_clearcoat), 100% вес на `mixamorig:Head`.
+Вершины век защищены от децимации LOD1. Рендеры до/после: `{name}_face_{front,34,profile}_{before,after}.png`, `{name}_eye_macro_*`.
+В Godot режим shots сохраняет `viewer_<id>_face_{front,34,profile}.png`.

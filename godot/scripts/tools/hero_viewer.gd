@@ -470,6 +470,17 @@ func _take_shots() -> void:
 		for f in 20:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face.png" % hid))
+		# dedicated face close-ups: front / 3/4 / profile (eyes check)
+		for fv in [["front", 0.0], ["34", 0.7], ["profile", PI * 0.5]]:
+			_focus = _turntables[i].global_position + Vector3(0, hh * 0.905, 0)
+			_focus_target = _focus
+			_dist = 0.6
+			_yaw = fv[1]
+			_pitch = -0.03
+			_update_cam()
+			for f in 12:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face_%s.png" % [hid, fv[0]]))
 		_pitch = -0.12
 	# overview
 	_focus = Vector3(0, 1.3, 0)

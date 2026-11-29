@@ -1,5 +1,5 @@
 """NAEON rigged hero processing (Blender headless) for Tripo v3 rig+retarget GLBs.
-Usage: Blender -b --python hero_rigged_process.py -- <in.glb> <name> <height_m> <out_dir> <render_dir> [lod1_tris]
+Usage: Blender -b --python hero_rigged_process.py -- <in.glb> <name> <height_m> <out_dir> <render_dir> [lod1_tris] [eyes_cfg.json]
 Keeps armature, skin weights and all actions. Scales/orients via the armature root transform
 (animation curves untouched), origin at feet centre, character faces -Y in Blender (= +Z in glTF/Godot).
 Exports <name>_lod0.glb (source mesh, textures <=4096) and <name>_lod1.glb (decimated, weights kept, textures <=2048),
@@ -11,6 +11,8 @@ from mathutils import Vector, Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, name, height, out_dir, render_dir = argv[0], argv[1], float(argv[2]), argv[3], argv[4]
 LOD1 = int(argv[5]) if len(argv) > 5 else 15000
+EYES_CFG = argv[6] if len(argv) > 6 else ""
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -112,6 +114,8 @@ info = {"name": name, "height_m": height, "facing_yaw_in_deg": round(math.degree
 def export(path):
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True); obj.select_set(True); bpy.context.view_layer.objects.active = arm
+    for o in bpy.context.scene.objects:
+        if o.name.startswith("eye_"): o.select_set(True)
     for a in bpy.data.actions: a.use_fake_user = True
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                               export_apply=False, export_skins=True, export_animations=True,
@@ -119,8 +123,7 @@ def export(path):
 
 os.makedirs(out_dir, exist_ok=True); os.makedirs(render_dir, exist_ok=True)
 limit_tex(4096)
-arm.animation_data.action = None if arm.animation_data else None
-export(os.path.join(out_dir, f"{name}_lod0.glb"))
+if arm.animation_data: arm.animation_data.action = None
 
 # ---------- renders ----------
 for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
@@ -158,6 +161,24 @@ def shot(fname, loc, target, lens=70):
     sc.render.filepath = os.path.join(render_dir, fname)
     bpy.ops.render.render(write_still=True)
 
+def face_shots(tag):
+    arm.data.pose_position = "REST"
+    hc = Vector((0, -0.06, h * 0.905))
+    shot(f"{name}_face_front{tag}.png", (0, -h * 0.55, h * 0.905), hc, lens=100)
+    shot(f"{name}_face_34{tag}.png", (h * 0.36, -h * 0.42, h * 0.91), hc, lens=100)
+    shot(f"{name}_face_profile{tag}.png", (h * 0.55, -0.06, h * 0.905), hc, lens=100)
+    shot(f"{name}_eye_macro{tag}.png", (h * 0.10, -h * 0.30, h * 0.915), (0.03, -0.09, h * 0.908), lens=100)
+
+protect = set()
+eye_objs = []
+if EYES_CFG:
+    import hero_eyes
+    face_shots("_before")
+    protect, rep_eyes = hero_eyes.add_eyes(obj, arm, json.load(open(EYES_CFG)))
+    info["eyes"] = rep_eyes
+    eye_objs = [o for o in sc.objects if o.name.startswith("eye_")]
+    face_shots("_after")
+export(os.path.join(out_dir, f"{name}_lod0.glb"))
 arm.data.pose_position = "REST"
 mid = (0, 0, h * 0.5); d = h * 2.6
 shot(f"{name}_front.png", (0, -d, h * 0.55), mid)
@@ -186,9 +207,16 @@ bpy.data.objects.remove(cam, do_unlink=True)
 # ---------- LOD1 ----------
 bpy.context.view_layer.objects.active = obj
 m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = LOD1 / tri_count(obj)
+if protect:
+    vg = obj.vertex_groups.new(name="decimate_mask")
+    vg.add([i for i in range(len(obj.data.vertices)) if i not in protect], 1.0, "REPLACE")
+    vg.add(list(protect), 0.0, "REPLACE")
+    m.vertex_group = "decimate_mask"; m.vertex_group_factor = 10.0
 bpy.ops.object.modifier_move_to_index(modifier=m.name, index=0)
 bpy.ops.object.modifier_apply(modifier=m.name)
 info["lod1_tris"] = tri_count(obj)
+if protect:
+    obj.vertex_groups.remove(obj.vertex_groups["decimate_mask"])
 info["lod1_vertex_groups"] = len(obj.vertex_groups)
 limit_tex(2048)
 export(os.path.join(out_dir, f"{name}_lod1.glb"))
