@@ -73,3 +73,49 @@ def add_wings(obj, arm, cfg):
     arm.data.pose_position = "POSE"
     return {"wing_verts": rep, "bones": sum(len(b) for b in bone_names.values()),
             "joints": {("L" if s > 0 else "R"): [[round(float(x), 3) for x in j] for j in c[2]] for s, c in chains.items()}}
+
+
+def animate_wings(arm, cfg):
+    """Keys for wing_{1,2,3}_{L,R} in every action (loop-safe: whole sine periods over the action range).
+    idle: breathe (raise/lower about the world Y axis) + slight fold; walk/run: counter-sweep about world Z,
+    opposite phase L/R, run adds a tucked-back offset. Amplitudes (deg) from cfg["wings"]["anim"]."""
+    import math
+    from mathutils import Matrix, Quaternion
+    wa = cfg.get("wings", {}).get("anim", {})
+    prm = {"idle": wa.get("idle", {"lift": 3.0, "lift2": 4.0, "sweep": 0.0, "tuck": 0.0, "periods": 1}),
+           "walk": wa.get("walk", {"lift": 1.5, "lift2": 2.0, "sweep": 4.0, "tuck": 2.0, "periods": 1}),
+           "run": wa.get("run", {"lift": 2.5, "lift2": 3.0, "sweep": 7.0, "tuck": 8.0, "periods": 1})}
+    sc = bpy.context.scene; ad = arm.animation_data or arm.animation_data_create(); prev = ad.action
+    names = [f"wing_{k}_{s}" for s in ("L", "R") for k in (1, 2, 3)]
+    if not all(n in arm.pose.bones for n in names): return {"keyed": 0}
+    arm.data.pose_position = "POSE"; mwa = arm.matrix_world; mwi = mwa.inverted()
+    keyed = {}
+    for an, p in prm.items():
+        act = bpy.data.actions.get(an)
+        if act is None: continue
+        ad.action = act
+        f0, f1 = map(int, act.frame_range); L = max(1, f1 - f0)
+        for f in range(f0, f1 + 1):
+            sc.frame_set(f)
+            ph = 2 * math.pi * p.get("periods", 1) * (f - f0) / L
+            for s, sg in (("L", 1.0), ("R", -1.0)):
+                for k in (1, 2, 3):
+                    pb = arm.pose.bones[f"wing_{k}_{s}"]
+                    pb.rotation_mode = "QUATERNION"; pb.rotation_quaternion = Quaternion()
+                    bpy.context.view_layer.update()
+                    lag = 0.6 * (k - 1)
+                    lift = (p["lift"] if k == 1 else p["lift2"] / 2) * math.sin(ph - lag)
+                    sweep = p["sweep"] * math.sin(ph + (0 if s == "L" else math.pi)) if k == 1 else 0.0
+                    tuck = p["tuck"] if k == 1 else 0.0
+                    hw = mwa @ pb.head; m = mwa @ pb.matrix
+                    # world Y: raise tip (+X wing: negative angle raises); world Z: sweep back (+X wing: positive)
+                    R = Matrix.Translation(hw) @ Matrix.Rotation(math.radians(-sg * lift), 4, "Y") @ \
+                        Matrix.Rotation(math.radians(sg * (sweep + tuck)), 4, "Z") @ Matrix.Translation(-hw)
+                    pb.matrix = mwi @ R @ m
+                    bpy.context.view_layer.update()
+                    pb.keyframe_insert("rotation_quaternion", frame=f)
+        keyed[an] = f1 - f0 + 1
+    ad.action = prev
+    for n in names:
+        arm.pose.bones[n].rotation_quaternion = Quaternion()
+    return {"keyed": keyed}

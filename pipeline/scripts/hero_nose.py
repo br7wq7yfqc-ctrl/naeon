@@ -69,6 +69,11 @@ def add_nose(obj, cfg):
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.verts.ensure_lookup_table(); bm.normal_update()
     nose_v = [v for v in bm.verts if is_nose(v)]
+    # optional: relax lumpy Tripo pad geometry before the nostrils are sculpted (pad border pinned)
+    for _ in range(nc.get("smooth_iter", 0)):
+        inner = [v for v in nose_v if all(is_nose(e.other_vert(v)) for e in v.link_edges)]
+        bmesh.ops.smooth_vert(bm, verts=inner, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.normal_update()
     # 2) nostrils: comma-ish ellipses left/right of the tip, below it, on forward-facing pad verts
     dx, dz = nc.get("nostril_dx", 0.0105), nc.get("nostril_dz", -0.0055)
     rx, rz = nc.get("nostril_rx", 0.005), nc.get("nostril_rz", 0.0028)
@@ -155,7 +160,7 @@ def add_nose(obj, cfg):
         O[PY, PX, 1] = O[PY, PX, 1] * (1 - PW) + rough * PW
         O[PY, PX, 2] = O[PY, PX, 2] * (1 - PW)
         O[PY, PX, 0] = np.minimum(O[PY, PX, 0], 1 - 0.75 * hole * PW)
-        O[PY, PX, 1] = np.maximum(O[PY, PX, 1], 0.45 * PR)
+        O[PY, PX, 1] = np.maximum(O[PY, PX, 1], nc.get("bridge_rough", 0.45) * PR)   # matte bridge (no glossy streak)
         O[PY, PX, 2] = O[PY, PX, 2] * (1 - PR)
     if N is not None:
         # height field on a local pixel grid -> tangent-space gradient (GL: +x = +u, +y = +v)

@@ -49,9 +49,10 @@
   "nostril_tilt_deg": -25,
   "nostril_depth": 0.0035,
   "cell_m": 0.0011,
-  "rough": 0.46,
-  "normal_strength": 0.5,
-  "z_min_rel": -0.022
+  "rough": 0.72,
+  "normal_strength": 0.35,
+  "z_min_rel": -0.022,
+  "bridge_rough": 0.85
  },
  "eye_r_ratio": 1.0,
  "gaze_m": 2.0,
