@@ -15,7 +15,7 @@ scripts/hero_viewer.sh check         # headless-загрузка сцены, в�
 scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и viewer_overview.png
 ```
 
-Управление: `1-5` / `←→` герой, ЛКМ/ПКМ — орбита, колесо — зум, `Space` — турнтейбл, `L` — LOD0/LOD1.
+Управление: `1-5` / `←→` герой, ЛКМ/ПКМ — орбита, колесо — зум, `Space` — турнтейбл, `L` — LOD0/LOD1, `A` — смена анимации idle/walk/run (для героев с ригом: GLB с AnimationPlayer).
 
 ## Где лежат ассеты (не в git)
 
@@ -42,3 +42,10 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
    проверка нормалей, непрозрачные материалы, текстуры ≤2048, LOD0 40k / LOD1 10k треугольников, превью Eevee).
 
 Рост: Эгида 185, Медоед 150, Феликс 183, Авиан 190, Урсус 225 см.
+
+## Риггованные герои (v2, Tripo v3)
+- Клиент: `pipeline/scripts/tripo_v3.py` (ключ из `.env`, не печатается; лог в `pipeline/local/tripo_v3/log.jsonl`, gitignored).
+- Пайплайн: multiview-to-model (v3.1, Ultra, PBR, face_limit 80k) → rig-check → rig (biped, mixamo, v3.0-20260909) → retarget idle/walk/run in place.
+- Blender: `pipeline/scripts/hero_rigged_process.py` — масштаб и поворот через корень арматуры (кривые анимаций не трогаются),
+  центрирование горизонтального смещения Hips (Tripo in-place оставляет константный сдвиг у run), LOD1 ~15k с весами.
+- Первым так сделана Эгида (`hero_egida_lod0/1.glb`); v1 лежит в `local/heroes/v1/`.

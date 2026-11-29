@@ -2,13 +2,14 @@ extends Node3D
 ## NAEON hero asset viewer: sci-fi showroom with five turntable plinths.
 ## Heavy assets are NOT in git: GLBs and PBR textures live in res://local/heroes/ (gitignored).
 ## Missing GLB -> placeholder capsule with the hero name. See docs/design/HERO_VIEWER.md.
-## Controls: 1-5 / Left-Right = hero, LMB/RMB drag = orbit, wheel = zoom, Space = pause turntable, L = LOD0/LOD1.
+## Controls: 1-5 / Left-Right = hero, LMB/RMB drag = orbit, wheel = zoom, Space = pause turntable, L = LOD0/LOD1,
+## A = cycle animation (idle/walk/run) for rigged heroes (GLB with an AnimationPlayer, e.g. Egida v2).
 ## Screenshot mode: godot --path godot res://scenes/tools/hero_viewer.tscn -- --shots=<abs_dir>
 
 const HERO_DIR := "res://local/heroes/"
 const TEX_DIR := "res://local/heroes/tex/"
 const HEROES := [
-	{"id": "egida", "name": "Эгида", "role": "белый полярный волк, щит", "h": 1.85},
+	{"id": "egida", "name": "Эгида", "role": "белый полярный волк", "h": 1.85},
 	{"id": "medoed", "name": "Медоед", "role": "медоед, энергокристалл", "h": 1.50},
 	{"id": "felix", "name": "Феликс", "role": "снежный барс, два клинка", "h": 1.83},
 	{"id": "avian", "name": "Авиан", "role": "ястреб, клинок", "h": 1.90},
@@ -31,6 +32,9 @@ var _cam: Camera3D
 var _spot: SpotLight3D
 var _label: Label
 var _shots_dir := ""
+const ANIM_CYCLE := ["idle", "walk", "run"]
+var _anim_players: Array = []
+var _anim_idx: Array[int] = []
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -257,6 +261,8 @@ func _build_plinths() -> void:
 		base.add_child(tt)
 		_turntables.append(tt)
 		_models.append(null)
+		_anim_players.append(null)
+		_anim_idx.append(0)
 		_load_hero(i)
 
 func _load_hero(i: int) -> void:
@@ -280,6 +286,53 @@ func _load_hero(i: int) -> void:
 		node = _placeholder(hero)
 	tt.add_child(node)
 	_models[i] = node
+	_anim_players[i] = _find_anim_player(node)
+	if _anim_players[i]:
+		_play_anim(i, _anim_idx[i])
+
+# ---------- animation (rigged GLBs) ----------
+func _find_anim_player(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n
+	for c in n.get_children():
+		var r := _find_anim_player(c)
+		if r:
+			return r
+	return null
+
+func _anim_name(ap: AnimationPlayer, base: String) -> String:
+	for a in ap.get_animation_list():
+		if a == base or a.ends_with("/" + base) or a.to_lower().ends_with(base):
+			return a
+	return ""
+
+func _available_anims(i: int) -> Array:
+	var ap: AnimationPlayer = _anim_players[i]
+	var out := []
+	if ap == null:
+		return out
+	for b in ANIM_CYCLE:
+		if _anim_name(ap, b) != "":
+			out.append(b)
+	return out
+
+func _play_anim(i: int, idx: int) -> void:
+	var ap: AnimationPlayer = _anim_players[i]
+	var avail := _available_anims(i)
+	if ap == null or avail.is_empty():
+		return
+	_anim_idx[i] = idx % avail.size()
+	var nm := _anim_name(ap, avail[_anim_idx[i]])
+	var anim := ap.get_animation(nm)
+	if anim:
+		anim.loop_mode = Animation.LOOP_LINEAR
+	ap.play(nm, 0.25)
+
+func _anim_label(i: int) -> String:
+	var avail := _available_anims(i)
+	if avail.is_empty():
+		return ""
+	return " · анимация: %s (A)" % avail[_anim_idx[i] % avail.size()]
 
 func _placeholder(hero: Dictionary) -> Node3D:
 	var n := Node3D.new()
@@ -320,7 +373,7 @@ func _build_camera_and_ui() -> void:
 	_label.add_theme_constant_override("outline_size", 6)
 	cl.add_child(_label)
 	var help := Label.new()
-	help.text = "1-5 / ←→ герой   ЛКМ/ПКМ вращение   колесо зум   Space турнтейбл   L LOD"
+	help.text = "1-5 / ←→ герой   ЛКМ/ПКМ вращение   колесо зум   Space турнтейбл   L LOD   A анимация"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.position = Vector2(32, -48)
@@ -339,7 +392,7 @@ func _select(i: int, snap := false) -> void:
 	_spot.global_position = _turntables[_cur].global_position + Vector3(0.5, 5.5, 2.5)
 	_spot.look_at(_turntables[_cur].global_position + Vector3(0, hh * 0.5, 0))
 	var src := "GLB" if not (_models[_cur] and _models[_cur].get_child_count() > 1 and _models[_cur].get_child(1) is Label3D) else "плейсхолдер"
-	_label.text = "%s — %s\nрост %d см · LOD%d · %s" % [hero["name"], hero["role"], int(round(hh * 100)), _lod, src]
+	_label.text = "%s — %s\nрост %d см · LOD%d · %s%s" % [hero["name"], hero["role"], int(round(hh * 100)), _lod, src, _anim_label(_cur)]
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -352,6 +405,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				_select((_cur + HEROES.size() - 1) % HEROES.size())
 			KEY_SPACE:
 				_spin = not _spin
+			KEY_A:
+				if _anim_players[_cur]:
+					_play_anim(_cur, _anim_idx[_cur] + 1)
+					_select(_cur)
 			KEY_L:
 				_lod = 1 - _lod
 				for k in HEROES.size():
@@ -387,6 +444,33 @@ func _take_shots() -> void:
 		for f in 12:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s.png" % HEROES[i]["id"]))
+	# animated heroes: one shot per animation (3/4 view) + face close-up
+	for i in HEROES.size():
+		if _anim_players[i] == null:
+			continue
+		var hid: String = HEROES[i]["id"]
+		var hh: float = HEROES[i]["h"]
+		for k in _available_anims(i).size():
+			_select(i, true)
+			_play_anim(i, k)
+			_select(i, true)
+			_yaw = 0.6
+			_update_cam()
+			for f in 40:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_anim_%s.png" % [hid, _available_anims(i)[k]]))
+		_play_anim(i, 0)
+		_select(i, true)
+		_focus = _turntables[i].global_position + Vector3(0, hh * 0.9, 0)
+		_focus_target = _focus
+		_dist = 1.1
+		_yaw = 0.25
+		_pitch = -0.05
+		_update_cam()
+		for f in 20:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face.png" % hid))
+		_pitch = -0.12
 	# overview
 	_focus = Vector3(0, 1.3, 0)
 	_focus_target = _focus
