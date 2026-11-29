@@ -80,6 +80,9 @@ fwd = Vector((tip.x - c_head.x, tip.y - c_head.y, 0)).normalized()
 yaw = math.atan2(fwd.y, fwd.x)  # current facing angle
 rot = -math.pi / 2 - yaw          # rotate so facing becomes -Y
 rot = round(rot / (math.pi / 2)) * (math.pi / 2)  # snap to 90 deg (Tripo outputs are axis-aligned)
+_rc = json.load(open(EYES_CFG)).get("facing_rot_deg") if EYES_CFG else None
+if _rc is not None:   # snout detection fails with wings / swords / flat cat faces -> fixed rotation from the hero cfg
+    rot = math.radians(_rc)
 s = height / H
 R = Matrix.Rotation(rot, 4, "Z")
 arm.matrix_world = Matrix.Scale(s, 4) @ R @ arm.matrix_world

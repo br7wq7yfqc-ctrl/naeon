@@ -1,0 +1,73 @@
+{
+ "eyes": [
+  [
+   -0.0477,
+   1.3795
+  ],
+  [
+   0.0477,
+   1.3795
+  ]
+ ],
+ "a": 0.0125,
+ "b_up": 0.008,
+ "b_low": 0.0065,
+ "tilt_deg": 12,
+ "iris": [
+  0.36,
+  0.19,
+  0.08
+ ],
+ "rim_dark": 0.03,
+ "lean_fix": {
+  "run": {
+   "mixamorig:Spine": -10,
+   "mixamorig:Spine1": -9,
+   "mixamorig:Spine2": -8
+  }
+ },
+ "fur_mask": {
+  "bones": {
+   "Head": 1.0,
+   "Neck": 1.0
+  },
+  "metal_max": 0.15,
+  "lum_min": 0.04,
+  "eye_clear_m": 0.02
+ },
+ "a_out": 0.0135,
+ "cornea_bulge": 0.22,
+ "rim_percentile": 0.7,
+ "lid_falloff_m": 0.008,
+ "nose": {
+  "radius": 0.05,
+  "lum_max": 0.2,
+  "nostril_dx": 0.012,
+  "nostril_dz": -0.0055,
+  "nostril_rx": 0.006,
+  "nostril_rz": 0.0034,
+  "nostril_tilt_deg": -25,
+  "nostril_depth": 0.0035,
+  "cell_m": 0.0011,
+  "rough": 0.46,
+  "normal_strength": 0.5,
+  "z_min_rel": -0.022
+ },
+ "eye_r_ratio": 1.0,
+ "gaze_m": 2.0,
+ "iris_deg": 50,
+ "pupil_deg": 13,
+ "iris_recess": 0.55,
+ "desat_span": 2.0,
+ "ball_clip_margin_deg": 12.0,
+ "clean_scale": 2.3,
+ "clean_iter": 12,
+ "clean_factor": 0.5,
+ "hole_max_perimeter_m": 0.04,
+ "desat_full": 2.0,
+ "neutral_span": 1.6,
+ "neutral_amt": 0.92,
+ "wet_amt": 0.0,
+ "rim_low_span": 0.3,
+ "facing_rot_deg": -90
+}
