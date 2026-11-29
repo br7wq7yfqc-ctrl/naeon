@@ -66,5 +66,7 @@
  "hole_max_perimeter_m": 0.04,
  "desat_full": 2.0,
  "neutral_span": 1.6,
- "neutral_amt": 0.92
+ "neutral_amt": 0.92,
+ "wet_amt": 0.0,
+ "rim_low_span": 0.30
 }

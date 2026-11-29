@@ -333,18 +333,24 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
         bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
         # drop small islands left inside the hole (connected pieces with < 30 faces touching it)
-        isl_seen = set()
-        for f0 in [f for vv in touched if vv.is_valid for f in vv.link_faces]:
+        # full flood per component (a capped flood marked faces of big components as seen, so a later start
+        # could find a <30 fragment of a big one and delete it -> result depended on set order, run to run)
+        isl_seen = set(); small_comps = []
+        bm.verts.index_update()
+        for f0 in [f for vv in sorted((x for x in touched if x.is_valid), key=lambda x: x.index) for f in vv.link_faces]:
             if f0 in isl_seen: continue
             comp = [f0]; isl_seen.add(f0); st = [f0]
-            while st and len(comp) < 30:
+            while st:
                 ff = st.pop()
                 for e in ff.edges:
                     for f2 in e.link_faces:
                         if f2 not in isl_seen: isl_seen.add(f2); comp.append(f2); st.append(f2)
-            if len(comp) < 30:
+            if len(comp) < 30: small_comps.append(comp)
+        for comp in small_comps:
+            if True:
                 bmesh.ops.delete(bm, geom=comp, context="FACES_ONLY")
                 bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
+        bm.verts.index_update()
         bnd = {vv for vv in touched if vv.is_valid and vv.is_boundary}
         loops_ = []; seen = set()
         def walk(start, first_skip):
@@ -688,6 +694,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         lum = sum(fur_col) / 3; fur_col = (lum * 1.01, lum, lum * 0.98)
         neutral_amt = cfg.get("neutral_amt", 0.75); desat_span = cfg.get("desat_span", 1.4); desat_full = cfg.get("desat_full", 1.0)
         neutral_span = cfg.get("neutral_span", 0.85)
+        wet_amt = cfg.get("wet_amt", 0.5); low_span = cfg.get("rim_low_span", 0.34)
         for s in (-1, 1):
             c, n, u, v, g = frames[s]; inside = insides[s]
             for f in bm.faces:
@@ -695,7 +702,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                 if min(q) > max(3.2, (desat_full + desat_span) ** 2, (1.05 + neutral_span) ** 2): continue
                 uvs = [l[uv_layer].uv.copy() for l in f.loops]
                 dv = [(mw @ l.vert.co - c).dot(v) for l in f.loops]
-                rimv = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / (0.20 if d > 0 else 0.34))) if x < 98 else 1.0 for x, d in zip(q, dv)]
+                rimv = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / (0.20 if d > 0 else low_span))) if x < 98 else 1.0 for x, d in zip(q, dv)]
                 band = [max(0.0, min(1.0, (math.sqrt(x) - desat_full) / desat_span)) if x < 98 else 1.0 for x in q]
                 nband = [max(0.0, min(1.0, (math.sqrt(x) - 1.05) / neutral_span)) if x < 98 else 1.0 for x in q]
                 wet = [(1.0 if (x >= 98 or d > -0.002) else min(1.0, abs(math.sqrt(x) - 1.03) / 0.05)) for x, d in zip(q, dv)]
@@ -708,9 +715,12 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     if nrm is not None:
                         _raster(nrm, tri, [band[j] for j in ix], "flatn")
                     _raster(tex, tri, [rimv[j] for j in ix], rim_dark)
-                    _raster(tex, tri, [wet[j] for j in ix], "wet_col", 0.5)
-                    if orm is not None:
-                        _raster(orm, tri, [wet[j] for j in ix], "wet_orm", 0.8)
+                    if wet_amt > 0:   # glossy grey wet line reads as a white strip under rim lights -> 0 = matte dark rim
+                        _raster(tex, tri, [wet[j] for j in ix], "wet_col", wet_amt)
+                        if orm is not None:
+                            _raster(orm, tri, [wet[j] for j in ix], "wet_orm", 0.8)
+                    elif orm is not None:
+                        _raster(orm, tri, [rimv[j] for j in ix], "orm")
     # close any remaining small skin holes around the eyes (Tripo slit leftovers), island-consistent UVs
     holes_closed = 0; hole_dbg = []
     for sd in (-1, 1):

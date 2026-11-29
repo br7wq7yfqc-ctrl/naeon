@@ -6,7 +6,7 @@ extends RefCounted
 
 const CORNEA_ROUGHNESS := 0.2
 const CORNEA_CLEARCOAT_ROUGHNESS := 0.22
-const EYE_ROUGHNESS := 0.42
+const EYE_ROUGHNESS := 0.5
 
 
 static func apply(root: Node) -> int:
@@ -26,13 +26,14 @@ static func apply(root: Node) -> int:
 				var e := base.duplicate() as BaseMaterial3D
 				e.roughness = EYE_ROUGHNESS
 				e.metallic = 0.0
-				e.metallic_specular = 0.35
+				e.metallic_specular = 0.18
 				mi.set_surface_override_material(s, e)
 				n += 1
 			elif base and mname.begins_with("eye_socket"):
 				var k := base.duplicate() as BaseMaterial3D
-				k.roughness = 0.6
+				k.roughness = 1.0
 				k.metallic = 0.0
+				k.metallic_specular = 0.05
 				k.vertex_color_use_as_albedo = false
 				mi.set_surface_override_material(s, k)
 				n += 1
@@ -44,8 +45,8 @@ static func apply(root: Node) -> int:
 const CORNEA_SHADER := """
 shader_type spatial;
 render_mode blend_premul_alpha, cull_back, depth_draw_never, ambient_light_disabled;
-uniform float spec_power = 90.0;
-uniform float spec_strength = 0.55;
+uniform float spec_power = 260.0;
+uniform float spec_strength = 1.1;
 uniform float edge_lo = 0.25;
 uniform float edge_hi = 0.6;
 varying float facing;
