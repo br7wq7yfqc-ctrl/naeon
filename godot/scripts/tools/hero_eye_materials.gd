@@ -4,8 +4,8 @@
 class_name HeroEyeMaterials
 extends RefCounted
 
-const CORNEA_ROUGHNESS := 0.08
-const CORNEA_CLEARCOAT_ROUGHNESS := 0.05
+const CORNEA_ROUGHNESS := 0.2
+const CORNEA_CLEARCOAT_ROUGHNESS := 0.22
 const EYE_ROUGHNESS := 0.42
 
 
@@ -46,7 +46,7 @@ static func cornea_material() -> StandardMaterial3D:
 	c.blend_mode = BaseMaterial3D.BLEND_MODE_PREMULT_ALPHA
 	c.albedo_color = Color(0, 0, 0, 0)
 	c.metallic = 0.0
-	c.metallic_specular = 0.6
+	c.metallic_specular = 0.9
 	c.roughness = CORNEA_ROUGHNESS
 	c.clearcoat_enabled = true
 	c.clearcoat = 1.0
