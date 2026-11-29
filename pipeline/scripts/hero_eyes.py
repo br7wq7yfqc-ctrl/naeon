@@ -160,6 +160,8 @@ def _raster(tex, uvs, vals, mode, amount=1.0):
         c2 = c.copy(); c2[:, 1] = 0.38; c2[:, 2] = 0.0
     elif mode == "wet_col":
         c2 = np.tile(np.array([[0.30, 0.27, 0.27]]), (len(c), 1))
+    elif mode == "flatn":        # flat tangent-space normal (old slit relief catches the cyan rim light)
+        c2 = np.tile(np.array([[0.5, 0.5, 1.0]]), (len(c), 1))
     elif mode == "desat":        # neutralise the old cyan slit tint towards fur grey
         lum = c @ np.array([0.3, 0.59, 0.11]); c2 = np.stack([lum * 1.02, lum, lum * 0.97], 1)
     else:                        # dark lid rim colour (float)
@@ -189,6 +191,8 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     orm_img = next((i for i in bpy.data.images if i.name.lower().startswith("orm")), None)
     tex = np.array(color_img.pixels[:], np.float32).reshape(color_img.size[1], color_img.size[0], 4) if color_img else None
     orm = np.array(orm_img.pixels[:], np.float32).reshape(orm_img.size[1], orm_img.size[0], 4) if orm_img else None
+    nrm_img = next((i for i in bpy.data.images if i.name.lower().startswith("normal")), None) if cfg.get("flatten_normals", True) else None
+    nrm = np.array(nrm_img.pixels[:], np.float32).reshape(nrm_img.size[1], nrm_img.size[0], 4) if nrm_img else None
 
     sock = bpy.data.materials.get("eye_socket_dark") or bpy.data.materials.new("eye_socket_dark")
     sock.use_nodes = True; sb = sock.node_tree.nodes["Principled BSDF"]
@@ -701,6 +705,8 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     _raster(tex, tri, [nband[j] for j in ix], fur_col, neutral_amt)
                     if orm is not None:
                         _raster(orm, tri, [band[j] for j in ix], "orm")
+                    if nrm is not None:
+                        _raster(nrm, tri, [band[j] for j in ix], "flatn")
                     _raster(tex, tri, [rimv[j] for j in ix], rim_dark)
                     _raster(tex, tri, [wet[j] for j in ix], "wet_col", 0.5)
                     if orm is not None:
@@ -747,6 +753,29 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     uv = Vector((0.0, 0.0))
                     for kk, wk in enumerate(w): uv += fd[1][kk][li] * wk
                     l[L].uv = uv
+    # cracks (eyes3): open Tripo flap edges near the eyes (not rim / socket) are snapped onto the nearest
+    # surface that is not their own face -> no see-through slit into the head
+    crack_snapped = 0
+    if cfg.get("crack_snap_m", 0.006) > 0:
+        allrim = set(rims[-1]) | set(rims[1])
+        for sd in (-1, 1):
+            cc = frames[sd][0]
+            bvs = {x for e in bm.edges if e.is_boundary and not any(f.material_index == sock_idx for f in e.link_faces)
+                   for x in e.verts if x not in allrim and (mw @ x.co - cc).length < cfg.get("crack_radius_m", 0.05)}
+            if not bvs: continue
+            bm.faces.ensure_lookup_table()
+            tb = BVHTree.FromBMesh(bm)
+            sc_ = mw.to_scale()[0]; rng_ = cfg.get("crack_snap_m", 0.006) / sc_
+            moves = {}
+            for x in bvs:
+                own = {f.index for f in x.link_faces}
+                best = None
+                for (loc, nor, fi, dist) in tb.find_nearest_range(x.co, rng_):
+                    if fi in own or fi is None: continue
+                    if any(fv in x.link_faces[0].verts for fv in bm.faces[fi].verts) if x.link_faces else False: continue
+                    if best is None or dist < best[1]: best = (loc, dist)
+                if best is not None: moves[x] = best[0]
+            for x, loc in moves.items(): x.co = loc; crack_snapped += 1
     diag = {}
     bm.normal_update()
 
@@ -765,6 +794,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     obj.data.update()
     if tex is not None: color_img.pixels[:] = tex.ravel(); color_img.pack()
     if orm is not None: orm_img.pixels[:] = orm.ravel(); orm_img.pack()
+    if nrm is not None: nrm_img.pixels[:] = nrm.ravel(); nrm_img.pack()
 
     # report: symmetry + convergence
     SL, SR = centres[-1], centres[1]; gL, gR = frames[-1][4], frames[1][4]
@@ -780,5 +810,5 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
               "gaze_L": [round(t, 3) for t in gL], "gaze_R": [round(t, 3) for t in gR],
               "convergence_point": [round(t, 3) for t in conv], "convergence_dist_m": round((conv - (SL + SR) / 2).length, 2),
               "inward_deg_each": round(math.degrees(math.atan2(abs(gL.x), -gL.y)), 2),
-              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])], "clean": [clean_rep.get(-1), clean_rep.get(1)], "ball_clip": ball_clip}
+              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])], "clean": [clean_rep.get(-1), clean_rep.get(1)], "ball_clip": ball_clip, "crack_snapped": crack_snapped}
     return protect, report
