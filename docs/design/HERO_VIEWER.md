@@ -87,3 +87,16 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
 - Godot: `HeroEyeMaterials.apply()` (scripts/tools/hero_eye_materials.gd) swaps the cornea for a premultiplied-alpha
   clear-coat StandardMaterial3D, eye roughness 0.42; eye_* surfaces are skipped by the fur shells.
 - Viewer shots add `34L`, `profileL`, `eyes` (front close-up).
+
+## Eyes v3 cleanup (artifacts)
+- Lid cleanup per eye (`clean_scale` 2.3 — larger values pull in unrelated geometry inside the ball radius, `clean_iter`, `clean_factor`): backfacing skin faces near the eye are flipped,
+  the lid annulus is Laplacian-relaxed with the rim pinned, then everything inside the ball is pushed out radially
+  (removes the dark inner/outer-corner shards and the folded lower lid).
+- Ball + cornea are clipped to the rim cone seen from the ball centre + `ball_clip_margin_deg` (12°): nothing outside the
+  lid opening can poke through the skin (dark crescent / white strip under the lower lid, cyan cornea edge).
+- Texture pass: full de-tint out to `desat_full` (2.0 ellipse radii) fading over `desat_span`; fur neutral colour
+  (`neutral_amt`, `neutral_span`); NormalGL flattened in the same band (the old slit relief caught the cyan rim light).
+- `crack_snap_m`: open Tripo flap edges within `crack_radius_m` of an eye are snapped onto the nearest other surface
+  (see-through slit under the inner corner).
+- Godot cornea: additive premultiplied ShaderMaterial (`HeroEyeMaterials.CORNEA_SHADER`): Blinn highlight per light,
+  faded at grazing angles, no env reflection → one small soft highlight, no coloured rim fringe. Shots add `eyesmacro`.
