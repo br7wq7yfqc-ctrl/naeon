@@ -1,0 +1,50 @@
+{
+ "eyes": [
+  [
+   -0.0508,
+   1.7817
+  ],
+  [
+   0.0508,
+   1.7817
+  ]
+ ],
+ "a": 0.012,
+ "b_up": 0.0095,
+ "b_low": 0.009,
+ "tilt_deg": 8,
+ "iris": [
+  0.95,
+  0.62,
+  0.12
+ ],
+ "rim_dark": 0.03,
+ "lean_fix": {
+  "run": {
+   "mixamorig:Spine": -10,
+   "mixamorig:Spine1": -9,
+   "mixamorig:Spine2": -8
+  }
+ },
+ "a_out": 0.0125,
+ "cornea_bulge": 0.22,
+ "rim_percentile": 0.7,
+ "lid_falloff_m": 0.008,
+ "eye_r_ratio": 1.0,
+ "gaze_m": 2.0,
+ "iris_deg": 50,
+ "pupil_deg": 15,
+ "iris_recess": 0.55,
+ "desat_span": 2.0,
+ "ball_clip_margin_deg": 12.0,
+ "clean_scale": 2.3,
+ "clean_iter": 12,
+ "clean_factor": 0.5,
+ "hole_max_perimeter_m": 0.04,
+ "desat_full": 2.0,
+ "neutral_span": 1.6,
+ "neutral_amt": 0.92,
+ "wet_amt": 0.0,
+ "rim_low_span": 0.3,
+ "facing_rot_deg": -90
+}

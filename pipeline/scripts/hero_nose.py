@@ -44,7 +44,9 @@ def add_nose(obj, cfg):
     H, W = C.shape[:2]
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.verts.ensure_lookup_table()
     uvl = bm.loops.layers.uv.active
-    head = [v for v in bm.verts if (mw @ v.co).z > 1.55]
+    ztop = max((mw @ v.co).z for v in bm.verts)
+    zmin_head = nc.get("head_z_min", ztop * 0.838)    # 1.55 m on the 1.85 m wolf; relative for the other heroes
+    head = [v for v in bm.verts if (mw @ v.co).z > zmin_head]
     tipv = min(head, key=lambda v: (mw @ v.co).y); tip = (mw @ tipv.co).copy()
 
     def vlum(v):
