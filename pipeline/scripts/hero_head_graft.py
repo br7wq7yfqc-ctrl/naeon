@@ -116,13 +116,25 @@ for yaw in cfg.get("yaws", [0.0, 180.0]):
     err = float(np.median(d))
     info.setdefault("icp", {})[str(yaw)] = round(err, 5)
     if best is None or err < best[0]: best = (err, T, yaw)
+def snout_dir(X, z0, z1):
+    B = X[(X[:, 2] > z0) & (X[:, 2] < z1)]; c = B[:, :2].mean(0); d = B[:, :2] - c; r = np.hypot(d[:, 0], d[:, 1])
+    far = d[r >= np.percentile(r, 98)]; v = far.mean(0); return v / (np.linalg.norm(v) + 1e-9)
+sd_old = snout_dir(OH, z_cut_b + 0.25 * Hh, z_cut_b + 0.6 * Hh)
+info["snout_old"] = [round(float(x), 2) for x in sd_old]
+cands = []
+for yaw in cfg.get("yaws", [0.0, 180.0]):
+    pass
 err, T, yaw = best
+Qt = (T[:3, :3] @ Q0.T).T + T[:3, 3]
+sd_new = snout_dir(Qt[np.hypot(Qt[:, 0] - cx, Qt[:, 1] - cy) < r_col * 1.6], z_cut_b + 0.25 * Hh, z_cut_b + 0.6 * Hh)
+info["snout_new"] = [round(float(x), 2) for x in sd_new]; info["snout_dot"] = round(float(sd_old @ sd_new), 2)
 info["yaw"] = yaw; info["icp_err"] = round(err, 5); info["scale"] = round(float(np.cbrt(np.linalg.det(T[:3, :3]))), 4)
 head.data.transform(Matrix(T.tolist()))
 Qh = verts_w(head)
 hm_metal = vert_metal(head, HI["orm"].image)
 z_cut_h = cut_height(Qh, hm_metal, cx, cy, r_col, nk.z - 0.06 * top, top - 0.05 * top)
-z_cut = cfg["z_cut"] if "z_cut" in cfg else max(z_cut_b, z_cut_h) + cfg.get("cut_margin", 0.004 * top)
+# metal-profile cut is unreliable on Tripo busts (metal noise in the fur) -> default: just below the Neck bone head
+z_cut = cfg["z_cut"] if "z_cut" in cfg else (max(z_cut_b, z_cut_h) + cfg.get("cut_margin", 0.004 * top) if cfg.get("metal_cut") else nk.z - cfg.get("neck_off", 0.0112) * top)
 def prof(X, met):
     col = np.hypot(X[:, 0] - cx, X[:, 1] - cy) < r_col; out = []
     for z in np.arange(nk.z - 0.08 * top, top, 0.01 * top):

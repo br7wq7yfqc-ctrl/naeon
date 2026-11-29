@@ -1,12 +1,12 @@
 {
  "eyes": [
   [
-   -0.0596,
-   1.6792
+   -0.0558,
+   1.6913
   ],
   [
-   0.0596,
-   1.6792
+   0.0558,
+   1.6913
   ]
  ],
  "a": 0.016,
@@ -61,5 +61,13 @@
   "metal_max": 0.04,
   "thr": 0.5,
   "z_min": 1.57
+ },
+ "head_graft": {
+  "head_task": "0162a29a-8fe4-4cbd-a80e-b0f0d389d9fd",
+  "z_cut": 0.84,
+  "yaws": [
+   0.0
+  ],
+  "input": "pipeline/local/tripo_v3/headregen/felix_anim_graft.glb"
  }
 }
