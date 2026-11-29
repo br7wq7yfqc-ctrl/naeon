@@ -343,9 +343,8 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                 bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
         bnd = {vv for vv in touched if vv.is_valid and vv.is_boundary}
         loops_ = []; seen = set()
-        for v0 in bnd:
-            if v0 in seen: continue
-            loop = [v0]; seen.add(v0); cur = v0; prev = None
+        def walk(start, first_skip):
+            out_ = []; cur = start; prev = first_skip
             for _ in range(5000):
                 nxt = None
                 for e in cur.link_edges:
@@ -353,8 +352,14 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                         o = e.other_vert(cur)
                         if o is not prev and o not in seen: nxt = o; break
                 if nxt is None: break
-                loop.append(nxt); seen.add(nxt); prev = cur; cur = nxt
-            loops_.append(loop)
+                out_.append(nxt); seen.add(nxt); prev = cur; cur = nxt
+            return out_
+        for v0 in sorted(bnd, key=lambda x: x.index):
+            if v0 in seen: continue
+            seen.add(v0)
+            fwd = walk(v0, None)
+            back = walk(v0, fwd[0] if fwd else None)
+            loops_.append(list(reversed(back)) + [v0] + fwd)
         outer = max(loops_, key=lambda L: sum(1 for x in L if x in bnd))
 
         def mk_vert(p):
