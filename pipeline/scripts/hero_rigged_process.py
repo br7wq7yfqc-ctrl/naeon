@@ -1,5 +1,6 @@
 """NAEON rigged hero processing (Blender headless) for Tripo v3 rig+retarget GLBs.
-Usage: Blender -b --python hero_rigged_process.py -- <in.glb> <name> <height_m> <out_dir> <render_dir> [lod1_tris] [eyes_cfg.json]
+Usage: Blender -b --python hero_rigged_process.py -- <in.glb> <name> <height_m> <out_dir> <render_dir> [lod1_tris] [hero_cfg.json]
+hero_cfg.json: eye params (hero_eyes.py) and optional "lean_fix" (hero_anim_fix.py).
 Keeps armature, skin weights and all actions. Scales/orients via the armature root transform
 (animation curves untouched), origin at feet centre, character faces -Y in Blender (= +Z in glTF/Godot).
 Exports <name>_lod0.glb (source mesh, textures <=4096) and <name>_lod1.glb (decimated, weights kept, textures <=2048),
@@ -171,12 +172,18 @@ def face_shots(tag):
     shot(f"{name}_face_profile{tag}.png", (h * 0.55, -0.06, h * 0.905), hc, lens=100)
     shot(f"{name}_eye_macro{tag}.png", (h * 0.10, -h * 0.30, h * 0.915), (0.03, -0.09, h * 0.908), lens=100)
 
+HCFG = json.load(open(EYES_CFG)) if EYES_CFG else {}
+if HCFG.get("lean_fix"):
+    import hero_anim_fix
+    for t in (arm.animation_data.nla_tracks if arm.animation_data else []): t.mute = True
+    info["lean_fix"] = hero_anim_fix.lean_fix(arm, HCFG["lean_fix"])
+    if arm.animation_data: arm.animation_data.action = None
 protect = set()
 eye_objs = []
-if EYES_CFG:
+if HCFG.get("eyes"):
     import hero_eyes
     face_shots("_before")
-    protect, rep_eyes = hero_eyes.add_eyes(obj, arm, json.load(open(EYES_CFG)))
+    protect, rep_eyes = hero_eyes.add_eyes(obj, arm, HCFG)
     info["eyes"] = rep_eyes
     eye_objs = [o for o in sc.objects if o.name.startswith("eye_")]
     face_shots("_after")
