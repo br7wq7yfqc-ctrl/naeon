@@ -246,7 +246,7 @@ if HCFG.get("decal_erase"):
     info["decal_erase"] = hero_decal.erase(obj, arm, HCFG["decal_erase"])
 if HCFG.get("fur_matte") or HCFG.get("tone_erase"):
     import hero_decal
-    if HCFG.get("fur_matte"): info["fur_matte"] = hero_decal.fur_matte(obj, HCFG["fur_matte"])
+    if HCFG.get("fur_matte"): info["fur_matte"] = hero_decal.fur_matte(obj, HCFG["fur_matte"], arm)
     if HCFG.get("tone_erase"): info["tone_erase"] = hero_decal.tone_erase(obj, arm, HCFG["tone_erase"])
 if HCFG.get("eyes"):
     hero_eyes.finalize_for_export()

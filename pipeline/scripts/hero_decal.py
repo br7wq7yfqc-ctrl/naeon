@@ -7,6 +7,17 @@ import bpy
 import numpy as np
 
 
+def _dil(M, it):
+    M = M.copy()
+    for _ in range(it):
+        D = M.copy(); D[1:] |= M[:-1]; D[:-1] |= M[1:]; D[:, 1:] |= M[:, :-1]; D[:, :-1] |= M[:, 1:]; M = D
+    return M
+
+
+def binary_ring(M):
+    return _dil(M, 4) & ~M
+
+
 def erase(obj, arm, dc):
     arm.data.pose_position = "REST"; bpy.context.view_layer.update()
     img = next(i for i in bpy.data.images if i.name.lower().startswith("color"))
@@ -29,8 +40,15 @@ def erase(obj, arm, dc):
     erase_ids = [red[i] for i in range(len(red)) if (lab[i] if dc.get("keep", "front") == "front" else True)]
     # dilate to neighbouring faces in the box (the X strokes bleed over face borders)
     ev = {v for i in erase_ids for v in me.polygons[i].vertices}
-    faces = [p for p in me.polygons if set(p.vertices) & ev]
-    samples = []; n = 0
+    keep_ids = set(red) - set(erase_ids)
+    kv = {v for i in keep_ids for v in me.polygons[i].vertices}          # kept X + 1-ring: never touched
+    keep_faces = [p for p in me.polygons if set(p.vertices) & kv]
+    faces = [p for p in me.polygons if set(p.vertices) & ev and not set(p.vertices) & kv]
+    prot = np.zeros((H, W), bool)
+    for p in keep_faces:
+        px = _face_px(p, uvl, W, H)
+        if px is not None: prot[px] = True
+    samples = []; n = 0; masks = []; flat = []
     for p in faces:
         tri = np.array([(uvl[li].uv.x % 1 * W, uvl[li].uv.y % 1 * H) for li in p.loop_indices])
         x0, y0 = np.floor(tri.min(0)).astype(int) - 2; x1, y1 = np.ceil(tri.max(0)).astype(int) + 2
@@ -44,11 +62,24 @@ def erase(obj, arm, dc):
         x0, y0 = np.floor(tri.min(0)).astype(int) - 2; x1, y1 = np.ceil(tri.max(0)).astype(int) + 2
         if x1 - x0 > W * 0.05 or y1 - y0 > H * 0.05: continue
         sl = (slice(max(0, y0), y1), slice(max(0, x0), x1))
-        blk = C[sl[0], sl[1], :3]; m = isred(blk) | (blk[..., 0] > 1.2 * blk[..., 1]) & (blk[..., 0] > 0.1)
+        blk = C[sl[0], sl[1], :3]; m = (isred(blk) | (blk[..., 0] > 1.2 * blk[..., 1]) & (blk[..., 0] > 0.1)) & ~prot[sl[0], sl[1]]
         blk[m] = fill; C[sl[0], sl[1], :3] = blk; n += int(m.sum())
+        M = np.zeros((H, W), bool); M[sl[0], sl[1]] = m; masks.append(M) if m.any() else None
     img.pixels[:] = C.ravel(); img.pack()
+    # flatten the erased strokes in the normal map and ORM AO too (otherwise the X stays as an engraved ghost)
+    if masks and dc.get("flatten", True):
+        Mall = np.logical_or.reduce(masks)
+        Mall = _dil(Mall, dc.get("flat_dilate", 3))
+        for im2 in bpy.data.images:
+            nm = im2.name.lower()
+            if not (nm.startswith("normal") or nm.startswith("orm")) or tuple(im2.size) != (W, H): continue
+            A = np.array(im2.pixels[:], np.float32).reshape(H, W, 4)
+            if nm.startswith("normal"): A[Mall, 0] = 0.5; A[Mall, 1] = 0.5; A[Mall, 2] = 1.0
+            else:
+                rg = binary_ring(Mall); A[Mall, 0] = np.median(A[rg, 0]) if rg.any() else 1.0
+            im2.pixels[:] = A.ravel(); im2.pack(); flat.append(im2.name)
     arm.data.pose_position = "POSE"
-    return {"red_faces": len(red), "erased_faces": len(faces), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill]}
+    return {"red_faces": len(red), "erased_faces": len(faces), "kept_faces": len(keep_ids), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill], "flattened": flat}
 
 
 def _face_px(p, uvl, W, H):
@@ -69,22 +100,25 @@ def _face_px(p, uvl, W, H):
     return (r + y0) % H, (c + x0) % W
 
 
-def fur_matte(obj, mc):
+def fur_matte(obj, mc, arm=None):
     """Felix: Tripo baked the fur as metallic/glossy. Texels of fur-mask faces (vertex colour 'fur' > thr):
     roughness >= rough_min, metal <= metal_max (ORM: G rough, B metal)."""
     me = obj.data; att = me.color_attributes.get("fur")
     if att is None: return {"err": "no fur attr"}
-    fv = np.array([d.color[0] for d in att.data])
+    if arm is not None: arm.data.pose_position = "REST"; bpy.context.view_layer.update()
+    fv = np.array([d.color[3] for d in att.data])   # fur weight lives in alpha (hero_fur_mask)
+    zmin = mc.get("z_min"); mw = obj.matrix_world
     img = next(i for i in bpy.data.images if i.name.lower().startswith("orm"))
     W, H = img.size; O = np.array(img.pixels[:], np.float32).reshape(H, W, 4); uvl = me.uv_layers.active.data
     thr = mc.get("thr", 0.5); n = 0; nf = 0
     for p in me.polygons:
-        if fv[list(p.vertices)].mean() < thr: continue
+        if fv[list(p.vertices)].mean() < thr and not (zmin is not None and (mw @ p.center).z > zmin): continue
         px = _face_px(p, uvl, W, H)
         if px is None: continue
         O[px[0], px[1], 1] = np.maximum(O[px[0], px[1], 1], mc.get("rough_min", 0.8))
         O[px[0], px[1], 2] = np.minimum(O[px[0], px[1], 2], mc.get("metal_max", 0.05)); n += len(px[0]); nf += 1
     img.pixels[:] = O.ravel(); img.pack()
+    if arm is not None: arm.data.pose_position = "POSE"
     return {"faces": nf, "texels": n}
 
 
