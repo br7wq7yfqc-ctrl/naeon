@@ -207,6 +207,9 @@ if HCFG.get("nose") is not None:
     import hero_nose
     p_n, info["nose"] = hero_nose.add_nose(obj, HCFG)
     protect = set(protect) | p_n
+if HCFG.get("wings"):
+    import hero_wings
+    info["wings"] = hero_wings.add_wings(obj, arm, HCFG)
 if HCFG.get("eyes") or HCFG.get("nose") is not None:
     face_shots("_after")
 if os.environ.get("HERO_PREVIEW"):   # quick iteration: face renders only, no export

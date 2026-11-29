@@ -46,5 +46,9 @@
  "neutral_amt": 0.92,
  "wet_amt": 0.0,
  "rim_low_span": 0.3,
- "facing_rot_deg": -90
+ "facing_rot_deg": -90,
+ "wings": {
+  "y_min": 0.08,
+  "x_min": 0.05
+ }
 }
