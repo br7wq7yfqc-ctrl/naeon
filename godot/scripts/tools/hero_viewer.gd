@@ -10,11 +10,11 @@ extends Node3D
 const HERO_DIR := "res://local/heroes/"
 const TEX_DIR := "res://local/heroes/tex/"
 const HEROES := [
-	{"id": "egida", "name": "Эгида", "role": "белый полярный волк", "h": 1.85},
-	{"id": "medoed", "name": "Медоед", "role": "медоед, энергокристалл", "h": 1.50},
-	{"id": "felix", "name": "Феликс", "role": "снежный барс, два клинка", "h": 1.83},
-	{"id": "avian", "name": "Авиан", "role": "ястреб, клинок", "h": 1.90},
-	{"id": "ursus", "name": "Урсус", "role": "полярный медведь, когти", "h": 2.25},
+	{"id": "egida", "name": "Эгида", "role": "белый полярный волк", "h": 1.85, "eye": [0.908, 0.06]},
+	{"id": "medoed", "name": "Медоед", "role": "медоед, энергокристалл", "h": 1.50, "eye": [0.92, 0.09]},
+	{"id": "felix", "name": "Феликс", "role": "снежный барс, два клинка", "h": 1.83, "eye": [0.917, 0.12]},
+	{"id": "avian", "name": "Авиан", "role": "ястреб, клинок", "h": 1.90, "eye": [0.938, 0.16]},
+	{"id": "ursus", "name": "Урсус", "role": "полярный медведь, когти", "h": 2.25, "eye": [0.94, 0.19]},
 ]
 const SPACING := 3.6
 const CYAN := Color(0.2, 0.85, 1.0)
@@ -517,9 +517,14 @@ func _take_shots() -> void:
 		get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face.png" % hid))
 		# dedicated face close-ups: front / 3/4 / profile (eyes check) + nose macro
 		for fv in [["front", 0.0, 0.6, 0.905, 0.0], ["34", 0.7, 0.6, 0.905, 0.0], ["profile", PI * 0.5, 0.6, 0.905, 0.0], ["34L", -0.7, 0.6, 0.905, 0.0], ["profileL", -PI * 0.5, 0.6, 0.905, 0.0], ["eyes", 0.0, 0.34, 0.908, 0.06], ["eyesmacro", 0.0, 0.22, 0.908, 0.06], ["nose", 0.3, 0.32, 0.868, 0.17]]:
-			_focus = _turntables[i].global_position + Vector3(0, hh * fv[3], 0) + _turntables[i].global_transform.basis.z * fv[4]
+			# per-hero framing: eye height / forward offset from HEROES["eye"], distances scaled by height (egida = 1)
+			var eye: Array = HEROES[i].get("eye", [0.908, 0.06])
+			var is_eye: bool = fv[0] == "eyes" or fv[0] == "eyesmacro"
+			var fh: float = eye[0] if is_eye else fv[3]
+			var ff: float = eye[1] if is_eye else fv[4]
+			_focus = _turntables[i].global_position + Vector3(0, hh * fh, 0) + _turntables[i].global_transform.basis.z * ff
 			_focus_target = _focus
-			_dist = fv[2]
+			_dist = fv[2] * (hh / 1.85)
 			_yaw = fv[1]
 			_pitch = -0.03
 			_update_cam()
@@ -532,7 +537,7 @@ func _take_shots() -> void:
 			for fv in [["front", 0.0], ["34", 0.7], ["profile", PI * 0.5]]:
 				_focus = _turntables[i].global_position + Vector3(0, hh * 0.905, 0)
 				_focus_target = _focus
-				_dist = 0.6
+				_dist = 0.6 * (hh / 1.85)
 				_yaw = fv[1]
 				_pitch = -0.03
 				_update_cam()
