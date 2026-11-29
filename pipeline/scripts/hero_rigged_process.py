@@ -117,6 +117,8 @@ def export(path):
     for o in bpy.context.scene.objects:
         if o.name.startswith("eye_"): o.select_set(True)
     for a in bpy.data.actions: a.use_fake_user = True
+    # sampled export bakes the *evaluated* pose: in REST mode every action would export flat (bug seen 2026-11-29)
+    arm.data.pose_position = "POSE"
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                               export_apply=False, export_skins=True, export_animations=True,
                               export_animation_mode="ACTIONS", export_image_format="AUTO", export_force_sampling=True)
@@ -207,16 +209,31 @@ bpy.data.objects.remove(cam, do_unlink=True)
 # ---------- LOD1 ----------
 bpy.context.view_layer.objects.active = obj
 m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = LOD1 / tri_count(obj)
-if protect:
+# protect claws (distal finger/toe segments) and keep fingers fuller; eyelids fully protected
+FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
+claw_w = {}
+for g in obj.vertex_groups:
+    n = g.name.split(":")[-1]
+    if any(f in n for f in FINGERS) and "Hand" in n:
+        claw_w[g.index] = 0.0 if n[-1] in "34" else 0.25
+    elif "Toe" in n:
+        claw_w[g.index] = 0.0
+mask = [1.0] * len(obj.data.vertices)
+for v in obj.data.vertices:
+    for ge in v.groups:
+        if ge.group in claw_w and ge.weight > 0.35:
+            mask[v.index] = min(mask[v.index], claw_w[ge.group])
+for i in protect: mask[i] = 0.0
+info["decimate_protected_verts"] = sum(1 for x in mask if x == 0.0)
+if True:
     vg = obj.vertex_groups.new(name="decimate_mask")
-    vg.add([i for i in range(len(obj.data.vertices)) if i not in protect], 1.0, "REPLACE")
-    vg.add(list(protect), 0.0, "REPLACE")
+    for wv in (0.0, 0.25, 1.0):
+        vg.add([i for i, x in enumerate(mask) if x == wv], wv, "REPLACE")
     m.vertex_group = "decimate_mask"; m.vertex_group_factor = 10.0
 bpy.ops.object.modifier_move_to_index(modifier=m.name, index=0)
 bpy.ops.object.modifier_apply(modifier=m.name)
 info["lod1_tris"] = tri_count(obj)
-if protect:
-    obj.vertex_groups.remove(obj.vertex_groups["decimate_mask"])
+obj.vertex_groups.remove(obj.vertex_groups["decimate_mask"])
 info["lod1_vertex_groups"] = len(obj.vertex_groups)
 limit_tex(2048)
 export(os.path.join(out_dir, f"{name}_lod1.glb"))
