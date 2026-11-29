@@ -207,6 +207,7 @@ if HCFG.get("nose") is not None:
 if HCFG.get("eyes") or HCFG.get("nose") is not None:
     face_shots("_after")
 if os.environ.get("HERO_PREVIEW"):   # quick iteration: face renders only, no export
+    if os.environ.get("HERO_SAVE_BLEND"): bpy.ops.wm.save_as_mainfile(filepath=os.environ["HERO_SAVE_BLEND"])
     print("HERO_INFO " + json.dumps(info)); sys.exit(0)
 if HCFG.get("fur_mask") is not None:
     import hero_fur_mask

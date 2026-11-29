@@ -20,6 +20,8 @@ import bpy, bmesh, math
 import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+from mathutils import interpolate
 
 
 # ---------------------------------------------------------------- textures / materials
@@ -155,7 +157,7 @@ def _raster(tex, uvs, vals, mode, amount=1.0):
     if mode == "orm":            # matte lids: G=roughness up, B=metal 0
         c2 = c.copy(); c2[:, 1] = np.maximum(c[:, 1], 0.78); c2[:, 2] = 0.0
     elif mode == "wet_orm":      # wet line: glossy
-        c2 = c.copy(); c2[:, 1] = 0.12; c2[:, 2] = 0.0
+        c2 = c.copy(); c2[:, 1] = 0.38; c2[:, 2] = 0.0
     elif mode == "wet_col":
         c2 = np.tile(np.array([[0.30, 0.27, 0.27]]), (len(c), 1))
     elif mode == "desat":        # neutralise the old cyan slit tint towards fur grey
@@ -178,6 +180,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     pct = cfg.get("rim_percentile", 0.7); fall = cfg.get("lid_falloff_m", 0.008)
     mw = obj.matrix_world.copy(); mwi = mw.inverted()
     bm = bmesh.new(); bm.from_mesh(obj.data)
+    bm.verts.layers.int.new("eye_tag")      # survives bmesh ops that invalidate python refs
     bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
     world = [mw @ v.co for v in bm.verts]
     bvh = BVHTree.FromPolygons(world, [[v.index for v in f.verts] for f in bm.faces])
@@ -242,35 +245,200 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
         return inside
     insides = {s: make_inside(*[frames[s][i] for i in (0, 1, 2, 3)]) for s in frames}
 
-    # 2) densify, cut, snap rim (both sides; same almond in mirrored frames)
-    rims = {}
+    # 2) rebuild the opening: delete the old (messy) eye area, generate identical clean ring loops on both
+    #    sides (left param, right = exact mirror) and zip them to the surrounding skin
+    rings = cfg.get("rim_rings", [1.0, 1.07, 1.17, 1.3, 1.41]); N = cfg.get("rim_n", 56); K = cfg.get("rim_cut_scale", 1.45)
+    uvl = list(bm.loops.layers.uv.values()); col = list(bm.loops.layers.color.values())
+    dl = bm.verts.layers.deform.active
+    bm.faces.index_update()
+    face_data = []   # original surface for UV / weight lookup
+    for f in bm.faces:
+        face_data.append(([mw @ l.vert.co for l in f.loops], [[l[L].uv.copy() for L in uvl] for l in f.loops],
+                          [[tuple(l[L]) for L in col] for l in f.loops],
+                          [dict(l.vert[dl].items()) if dl else {} for l in f.loops], f.material_index))
+    obvh = bvh
+    # UV islands of the original surface (new faces must sample one island only -> no atlas smear)
+    par = list(range(len(face_data)))
+    def fnd(x):
+        while par[x] != x: par[x] = par[par[x]]; x = par[x]
+        return x
+    uv0 = uvl[0] if uvl else None
+    if uv0 is not None:
+        for e in bm.edges:
+            lf = e.link_faces
+            if len(lf) != 2: continue
+            f1, f2 = lf
+            def uvat(f, vtx):
+                for l in f.loops:
+                    if l.vert is vtx: return l[uv0].uv
+            ok = all((uvat(f1, vt) - uvat(f2, vt)).length < 1e-5 for vt in e.verts)
+            if ok: par[fnd(f1.index)] = fnd(f2.index)
+    island = [fnd(i) for i in range(len(face_data))]
+    isl_bvh = {}
+    def island_bvh(iid):
+        if iid not in isl_bvh:
+            ids = [i for i in range(len(face_data)) if island[i] == iid]
+            pts = []; polys = []
+            for i in ids:
+                fp = face_data[i][0]; polys.append(list(range(len(pts), len(pts) + len(fp)))); pts += fp
+            isl_bvh[iid] = (BVHTree.FromPolygons(pts, polys), ids)
+        return isl_bvh[iid]
+
+    def ell(th, sc, aa_, bu_, bl_):
+        bb = bu_ if math.sin(th) > 0 else bl_
+        return aa_ * sc * math.cos(th), bb * sc * math.sin(th) * (1 - 0.18 * math.cos(th) ** 2)
+
+    cl, nl_, ul, vl, gl = frames[-1]
+    left_pos = []
+    for sc in rings:
+        row = []
+        for k in range(N):
+            th = 2 * math.pi * k / N
+            aa_ = a_out if math.cos(th) > 0 else a
+            cu, cv = ell(th, sc, aa_, bu, bl)
+            base = cl + ul * cu + vl * cv
+            h = obvh.ray_cast(base + nl_ * 0.03, -nl_, 0.06)
+            row.append(h[0].copy() if h[0] is not None else base)
+        left_pos.append(row)
+    rims = {}; zip_flip = {}
     for s in (-1, 1):
         c, n, u, v, g = frames[s]; inside = insides[s]
-        for _ in range(2):
-            loc = [f for f in bm.faces if inside(mw @ f.calc_center_median(), 2.0) < 1.0]
-            edges = list({e for f in loc for e in f.edges})
-            if edges: bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True)
-            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+        pos = left_pos if s == -1 else [[MP(p) for p in row] for row in left_pos]
+        def in_cut(p):
+            d = p - c; du, dv, dn = d.dot(u), d.dot(v), d.dot(n)
+            if dn < -0.07 or dn > 0.03: return False
+            return (du / ((a_out if du > 0 else a) * K)) ** 2 + (dv / ((bu if dv > 0 else bl) * K)) ** 2 < 1.0
+        # weld UV-seam splits around the eye (UVs are per-loop, so nothing is lost) -> one clean hole border
+        near = [vv for vv in bm.verts if (mw @ vv.co - c).length < 0.05]
+        nweld = len(near)
+        bmesh.ops.remove_doubles(bm, verts=near, dist=0.00002)
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-        kill = [f for f in bm.faces if inside(mw @ f.calc_center_median()) < 1.0]
+        nweld -= len([vv for vv in bm.verts if (mw @ vv.co - c).length < 0.05])
+        kill = [f for f in bm.faces if any(in_cut(mw @ l.vert.co) for l in f.loops)]
+        touched = {vv for f in kill for vv in f.verts}
         bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
         bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
-        bm.verts.ensure_lookup_table()
-    for s in (-1, 1):
-        c, n, u, v, g = frames[s]; inside = insides[s]
-        rim_v = []
-        for vv in [vv for vv in bm.verts if vv.is_boundary and inside(mw @ vv.co) < 2.5]:
-            d = mw @ vv.co - c; du, dv, dn = d.dot(u), d.dot(v), d.dot(n)
-            b = bu if dv > 0 else bl; aa = a_out if du > 0 else a
-            th = math.atan2(dv / b, du / aa); bb = bu if math.sin(th) > 0 else bl
-            cu = aa * math.cos(th); cv = bb * math.sin(th) * (1 - 0.18 * math.cos(th) ** 2)
-            vv.co = mwi @ (c + u * cu + v * cv + n * dn); rim_v.append(vv)
-        rims[s] = rim_v
-        rimset = set(rim_v)
-        ring = [vv for vv in bm.verts if vv not in rimset and not vv.is_boundary and inside(mw @ vv.co, 1.0) < 3.2]
-        for _ in range(4):
-            bmesh.ops.smooth_vert(bm, verts=ring, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        # drop small islands left inside the hole (connected pieces with < 30 faces touching it)
+        isl_seen = set()
+        for f0 in [f for vv in touched if vv.is_valid for f in vv.link_faces]:
+            if f0 in isl_seen: continue
+            comp = [f0]; isl_seen.add(f0); st = [f0]
+            while st and len(comp) < 30:
+                ff = st.pop()
+                for e in ff.edges:
+                    for f2 in e.link_faces:
+                        if f2 not in isl_seen: isl_seen.add(f2); comp.append(f2); st.append(f2)
+            if len(comp) < 30:
+                bmesh.ops.delete(bm, geom=comp, context="FACES_ONLY")
+                bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
+        bnd = {vv for vv in touched if vv.is_valid and vv.is_boundary}
+        loops_ = []; seen = set()
+        for v0 in bnd:
+            if v0 in seen: continue
+            loop = [v0]; seen.add(v0); cur = v0; prev = None
+            for _ in range(5000):
+                nxt = None
+                for e in cur.link_edges:
+                    if e.is_boundary:
+                        o = e.other_vert(cur)
+                        if o is not prev and o not in seen: nxt = o; break
+                if nxt is None: break
+                loop.append(nxt); seen.add(nxt); prev = cur; cur = nxt
+            loops_.append(loop)
+        outer = max(loops_, key=lambda L: sum(1 for x in L if x in bnd))
 
+        def mk_vert(p):
+            nv = bm.verts.new(mwi @ p)
+            return nv
+        rv = [[mk_vert(p) for p in row] for row in pos]
+
+        def lookup(p):
+            hit = obvh.find_nearest(p)
+            fp, fuv, fcol, fdef, fmat = face_data[hit[2]]
+            w = interpolate.poly_3d_calc(fp, hit[0])
+            return fuv, fcol, fdef, fmat, w
+        newf = []
+
+        def face(vs):
+            try: f = bm.faces.new(vs)
+            except ValueError: return None
+            newf.append(f); return f
+        for r in range(len(rings) - 1):
+            for k in range(N):
+                face([rv[r][k], rv[r][(k + 1) % N], rv[r + 1][(k + 1) % N], rv[r + 1][k]])
+        # fill the annulus between the hole border and the outermost generated ring (scanfill w/ hole)
+        oset = set(outer)
+        oedges = [e for e in bm.edges if e.is_boundary and e.verts[0] in oset and e.verts[1] in oset]
+        redges = [bm.edges.get((rv[-1][k], rv[-1][(k + 1) % N])) for k in range(N)]
+        res = bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=oedges + [e for e in redges if e], normal=n)
+        filled = [x for x in res["geom"] if isinstance(x, bmesh.types.BMFace)]
+        # scanfill also fills the inner ring hole: remove faces whose centre is inside the last ring
+        lr = rings[-1]
+        inner = [f for f in filled if inside(mw @ f.calc_center_median(), lr) < 0.98]
+        bmesh.ops.delete(bm, geom=inner, context="FACES_ONLY")
+        tag = bm.verts.layers.int.get("eye_tag")
+        off = 0 if s == -1 else 500000
+        for vv in bm.verts:
+            if vv[tag] < 0: vv[tag] = 0
+        for r_, row in enumerate(rv):
+            for k_, vv in enumerate(row): vv[tag] = 1 + off + r_ * 1000 + k_
+        for vv in oset: vv[tag] = -1
+        fl = [f for f in filled if f.is_valid]
+        bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+        rv = [[None] * N for _ in rings]; oset = set()
+        for vv in bm.verts:
+            t_ = vv[tag]
+            if off < t_ <= off + 1000 * len(rings) and (t_ - 1 - off) % 1000 < N: rv[(t_ - 1 - off) // 1000][(t_ - 1 - off) % 1000] = vv
+            elif t_ < 0: oset.add(vv)
+        ringset = {vv for row in rv for vv in row}
+        newf = [f for f in bm.faces if f.is_valid and (any(vv in ringset for vv in f.verts) or
+                any(vv in oset for vv in f.verts) and inside(mw @ f.calc_center_median(), K) < 1.0)]
+        nf_set = set(newf)
+        # midpoints from the subdivision also need attributes
+        newverts = {vv for f in newf for vv in f.verts if vv not in oset}
+        bm.normal_update(); flips = 0
+        for f in newf:
+            if (mw.to_3x3() @ f.normal).dot(n) < 0: f.normal_flip(); flips += 1
+            f.smooth = True
+        bm.normal_update()
+        # attributes for the new verts / loops
+        cache = {}
+        for f in newf:
+            iid = island[obvh.find_nearest(mw @ f.calc_center_median())[2]]
+            ib, ids = island_bvh(iid)
+            for l in f.loops:
+                key = l.vert
+                if key not in cache: cache[key] = lookup(mw @ l.vert.co)
+                hit = ib.find_nearest(mw @ l.vert.co)
+                fd = face_data[ids[hit[2]]]
+                fuv = fd[1]; w = interpolate.poly_3d_calc(fd[0], hit[0])
+                fcol, fdef, fmat = fd[2], fd[3], fd[4]
+                for li, L in enumerate(uvl):
+                    uv = Vector((0.0, 0.0))
+                    for kk, wk in enumerate(w): uv += fuv[kk][li] * wk
+                    l[L].uv = uv
+                kmax = max(range(len(w)), key=lambda kk: w[kk])
+                for li, L in enumerate(col):
+                    if fcol[kmax]: l[L] = fcol[kmax][li]
+            f.material_index = cache[f.loops[0].vert][3]
+        if dl:
+            for vv in newverts:
+                if True:
+                    fuv, fcol, fdef, fmat, w = cache.get(vv) or lookup(mw @ vv.co)
+                    acc = {}
+                    for kk, wk in enumerate(w):
+                        for gi, gw in fdef[kk].items(): acc[gi] = acc.get(gi, 0.0) + gw * wk
+                    for gi, gw in acc.items(): vv[dl][gi] = gw
+        bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+        rims[s] = rv[0]; zip_flip[s] = (flips, len(outer), len(loops_), nweld)
+    shards_removed = {s: zip_flip[s] for s in zip_flip}
+    tag = bm.verts.layers.int.get("eye_tag")
+    rims = {-1: [None] * N, 1: [None] * N}
+    for vv in bm.verts:
+        t_ = vv[tag]
+        if 1 <= t_ <= N: rims[-1][t_ - 1] = vv
+        elif 500001 <= t_ <= 500000 + N: rims[1][t_ - 500001] = vv
+    rims = {k: [x for x in r if x is not None and x.is_valid] for k, r in rims.items()}
     # 3) ball depth: centre S = c - g*s_; s_ = percentile of what the rim points need (|p-S| >= R + m), shared L/R
     def need_s(p, c, g, m):
         lo, hi = -R, 4 * R
@@ -297,9 +465,25 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     centres = {s: frames[s][0] - frames[s][4] * s_ for s in frames}
     # lids drape over the ball where it would poke through (radial push), soft falloff around
     moved = 0
+    rim_gap = cfg.get("rim_gap_m", 0.0003); rim_max = cfg.get("rim_max_move_m", 0.0025)
     for s in (-1, 1):
         c, n, u, v, g = frames[s]; S = centres[s]; inside = insides[s]
         region = [vv for vv in bm.verts if inside(mw @ vv.co, 2.6) < 1.0]
+        # rim sits ON the ball (no sclera strip / see-through gap); neighbours follow with a soft falloff
+        rimset = set(rims[s]); kd = KDTree(len(rims[s])); deltas = []
+        for k, vv in enumerate(rims[s]):
+            p = mw @ vv.co; dl = S + (p - S).normalized() * (R + rim_gap) - p
+            if dl.length > rim_max: dl = dl.normalized() * rim_max      # corners: socket covers the rest
+            deltas.append(dl); kd.insert(p, k); vv.co = mwi @ (p + dl)
+        kd.balance()
+        rfall = cfg.get("rim_falloff_m", 0.0035)
+        for vv in region:
+            if vv in rimset: continue
+            p = mw @ vv.co; acc = Vector(); wsum = 0.0
+            for (_, k, dist) in kd.find_n(p, 3):
+                if dist < rfall:
+                    t = 1 - dist / rfall; w = t * t * (3 - 2 * t); acc += deltas[k] * w; wsum += 1
+            if wsum: vv.co = mwi @ (p + acc / wsum)
         pushes = []
         for vv in region:
             pw = mw @ vv.co; d = (pw - S).length
@@ -317,6 +501,23 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     t = 1 - dist / fall; best = max(best, dd * t * t * (3 - 2 * t))
             if best > 0:
                 vv.co = mwi @ (pw + (pw - S).normalized() * best); moved += 1
+        # un-poke: big faces whose centre / edge midpoints still cut into the ball get pushed out
+        rimset2 = set(rims[s]); margin = R + 0.0006
+        reg_f = [f for f in bm.faces if inside(mw @ f.calc_center_median(), 2.6) < 1.0 and not any(x in rimset2 for x in f.verts)]
+        for _ in range(4):
+            hitn = 0
+            for f in reg_f:
+                vs = [mw @ x.co for x in f.verts]
+                samples = [sum(vs, Vector()) / len(vs)] + [(vs[k] + vs[(k + 1) % len(vs)]) / 2 for k in range(len(vs))]
+                dmin = min((q - S).length for q in samples)
+                if dmin < margin:
+                    hitn += 1
+                    for x in f.verts:
+                        if x in rimset2: continue
+                        p = mw @ x.co
+                        if inside(p) > 3.0: continue          # never drag the coarse outer skin (flaps)
+                        x.co = mwi @ (S + (p - S).normalized() * ((p - S).length + min(margin - dmin, 0.0015)))
+            if not hitn: break
         # socket: extrude the rim inwards onto the ball (dark, no see-through in oblique views)
         rim_set = set(rims[s])
         redges = [e for e in bm.edges if e.is_boundary and e.verts[0] in rim_set and e.verts[1] in rim_set]
@@ -349,10 +550,10 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=1.0)
     cor = bpy.context.active_object; cor.name = "eye_cornea_L"; bpy.ops.object.shade_smooth()
     bmc = bmesh.new(); bmc.from_mesh(cor.data)
-    cut = math.cos(math.radians(iris_deg + 10))
+    cut = math.cos(math.radians(iris_deg + 6))
     bmesh.ops.delete(bmc, geom=[vv for vv in bmc.verts if vv.co.z < cut], context="VERTS")
     for vv in bmc.verts:
-        t = max(0.0, (vv.co.z - ci) / (1 - ci)); vv.co *= 1.012; vv.co.z += bulge * t * t
+        t = max(0.0, (vv.co.z - ci) / (1 - ci)); vv.co *= 1.006; vv.co.z += bulge * t * t
     bmc.to_mesh(cor.data); bmc.free()
     cor.matrix_world = Matrix.Translation(S) @ Rot @ Matrix.Scale(R, 4)
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
@@ -381,7 +582,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                 if min(q) > 3.2: continue
                 uvs = [l[uv_layer].uv.copy() for l in f.loops]
                 dv = [(mw @ l.vert.co - c).dot(v) for l in f.loops]
-                rimv = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / 0.20)) if x < 98 else 1.0 for x in q]
+                rimv = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / (0.20 if d > 0 else 0.34))) if x < 98 else 1.0 for x, d in zip(q, dv)]
                 band = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / 1.4)) if x < 98 else 1.0 for x in q]
                 nband = [max(0.0, min(1.0, (math.sqrt(x) - 1.05) / 0.85)) if x < 98 else 1.0 for x in q]
                 wet = [(1.0 if (x >= 98 or d > -0.002) else min(1.0, abs(math.sqrt(x) - 1.03) / 0.05)) for x, d in zip(q, dv)]
@@ -395,11 +596,69 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     _raster(tex, tri, [wet[j] for j in ix], "wet_col", 0.5)
                     if orm is not None:
                         _raster(orm, tri, [wet[j] for j in ix], "wet_orm", 0.8)
+    # close any remaining small skin holes around the eyes (Tripo slit leftovers), island-consistent UVs
+    holes_closed = 0; hole_dbg = []
+    for sd in (-1, 1):
+        ins = insides[sd]; n_ = frames[sd][1]
+        he = [e for e in bm.edges if e.is_boundary and not any(f.material_index == sock_idx for f in e.link_faces)
+              and ins(mw @ ((e.verts[0].co + e.verts[1].co) / 2), 2.4) < 1.0]
+        if not he: continue
+        # connected boundary chains; fill only small closed ones
+        hs = set(he); groups = []
+        while hs:
+            st = [hs.pop()]; grp = [st[0]]
+            while st:
+                e0 = st.pop()
+                for vx in e0.verts:
+                    for e2 in vx.link_edges:
+                        if e2 in hs: hs.discard(e2); grp.append(e2); st.append(e2)
+            groups.append(grp)
+        small = []
+        for grp in groups:
+            per = sum(e.calc_length() for e in grp) * mw.to_scale()[0]
+            closed = all(sum(1 for e2 in vx.link_edges if e2 in set(grp)) == 2 for e in grp for vx in e.verts)
+            hole_dbg.append((sd, len(grp), round(per, 4), closed))
+            if closed and per < cfg.get("hole_max_perimeter_m", 0.03): small += grp
+        if not small: continue
+        res = bmesh.ops.holes_fill(bm, edges=small, sides=0)
+        hf = res["faces"]
+        if not hf: continue
+        tri = bmesh.ops.triangulate(bm, faces=hf)["faces"]
+        bm.normal_update()
+        for f in tri:
+            holes_closed += 1
+            if (mw.to_3x3() @ f.normal).dot(n_) < 0: f.normal_flip()
+            f.smooth = True; f.material_index = 0
+            iid = island[obvh.find_nearest(mw @ f.calc_center_median())[2]]
+            ib, ids = island_bvh(iid)
+            for l in f.loops:
+                hit = ib.find_nearest(mw @ l.vert.co); fd = face_data[ids[hit[2]]]
+                w = interpolate.poly_3d_calc(fd[0], hit[0])
+                for li, L in enumerate(uvl):
+                    uv = Vector((0.0, 0.0))
+                    for kk, wk in enumerate(w): uv += fd[1][kk][li] * wk
+                    l[L].uv = uv
+    diag = {}
+    bm.normal_update()
+    for sd in (-1, 1):   # shading safety: any remaining folded skin face near the eye faces outwards
+        ins = insides[sd]; n_ = frames[sd][1]
+        for f in bm.faces:
+            if f.material_index != sock_idx and ins(mw @ f.calc_center_median(), 2.2) < 1.0 and (mw.to_3x3() @ f.normal).dot(n_) < -0.2:
+                f.normal_flip()
+    bm.normal_update()
+    for sd in (-1, 1):
+        ins = insides[sd]; rs = set(rims[sd]); n_ = frames[sd][1]
+        be = [e for e in bm.edges if e.is_boundary and not (e.verts[0] in rs and e.verts[1] in rs)
+              and ins(mw @ ((e.verts[0].co + e.verts[1].co) / 2), 2.2) < 1.0]
+        bf = [f for f in bm.faces if ins(mw @ f.calc_center_median(), 2.2) < 1.0 and (mw.to_3x3() @ f.normal).dot(n_) < -0.2]
+        diag[sd] = (len(be), len(bf))
     protect = set()
     for vv in bm.verts:
         p = mw @ vv.co
         if any(f(p, 1.6) < 1.0 for f in insides.values()): protect.add(vv.index)
-    bm.to_mesh(obj.data); bm.free(); obj.data.update()
+    bm.to_mesh(obj.data); bm.free()
+    if "eye_tag" in obj.data.attributes: obj.data.attributes.remove(obj.data.attributes["eye_tag"])
+    obj.data.update()
     if tex is not None: color_img.pixels[:] = tex.ravel(); color_img.pack()
     if orm is not None: orm_img.pixels[:] = orm.ravel(); orm_img.pack()
 
@@ -417,5 +676,5 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
               "gaze_L": [round(t, 3) for t in gL], "gaze_R": [round(t, 3) for t in gR],
               "convergence_point": [round(t, 3) for t in conv], "convergence_dist_m": round((conv - (SL + SR) / 2).length, 2),
               "inward_deg_each": round(math.degrees(math.atan2(abs(gL.x), -gL.y)), 2),
-              "lid_verts_moved": moved, "sym_verts": sym_moved, "rim_verts": [len(rims[-1]), len(rims[1])]}
+              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])]}
     return protect, report
