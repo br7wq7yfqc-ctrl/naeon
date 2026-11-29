@@ -508,7 +508,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     # pupil must stay behind the cornea plane of the rim: keep the ball front <= rim front
     centres = {s: frames[s][0] - frames[s][4] * s_ for s in frames}
     # lids drape over the ball where it would poke through (radial push), soft falloff around
-    moved = 0
+    moved = 0; clean_rep = {}
     rim_gap = cfg.get("rim_gap_m", 0.0003); rim_max = cfg.get("rim_max_move_m", 0.0025)
     for s in (-1, 1):
         c, n, u, v, g = frames[s]; S = centres[s]; inside = insides[s]
@@ -553,7 +553,7 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                 vv.co = mwi @ (pw + dirn * best); moved += 1
         # un-poke: big faces whose centre / edge midpoints still cut into the ball get pushed out
         rimset2 = set(rims[s]); margin = R + 0.0006
-        reg_f = [f for f in bm.faces if inside(mw @ f.calc_center_median(), 2.6) < 1.0 and not any(x in rimset2 for x in f.verts)]
+        reg_f = [f for f in bm.faces if inside(mw @ f.calc_center_median(), 2.6) < 1.0 and f.material_index != sock_idx]
         for _ in range(8):
             hitn = 0
             for f in reg_f:
@@ -568,6 +568,35 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                         if inside(p) > 3.0: continue          # never drag the coarse outer skin (flaps)
                         x.co = mwi @ (p + n * min(margin - dmin, 0.003))   # forward, not sideways
             if not hitn: break
+        # cleanup (eyes3): folded lid shards -> flip backfacing skin faces, relax the lid annulus (Laplacian,
+        # rim pinned), then push anything that ended up inside the ball back out radially
+        cl_scale = cfg.get("clean_scale", 2.3); cl_iter = cfg.get("clean_iter", 12); cl_fac = cfg.get("clean_factor", 0.5)
+        cfaces = [f for f in bm.faces if f.material_index != sock_idx and inside(mw @ f.calc_center_median(), cl_scale) < 1.0]
+        bm.normal_update(); nflip = 0
+        for f in cfaces:
+            if (mw.to_3x3() @ f.normal).dot(n) < -0.15: f.normal_flip(); nflip += 1
+        cverts = {x for f in cfaces for x in f.verts if x not in rimset2}
+        wts = {}
+        for x in cverts:
+            q = inside(mw @ x.co)
+            r_ = math.sqrt(q) if q < 98 else 99.0
+            t = 1.0 - max(0.0, min(1.0, (r_ - 1.0) / (cl_scale - 1.0)))
+            wts[x] = t * t * (3 - 2 * t)
+        for _ in range(cl_iter):
+            newp = {}
+            for x, wv in wts.items():
+                if wv <= 0 or not x.link_edges: continue
+                avg = sum((mw @ e.other_vert(x).co for e in x.link_edges), Vector()) / len(x.link_edges)
+                pw = mw @ x.co; newp[x] = pw + (avg - pw) * (cl_fac * wv)
+            for x, pw in newp.items(): x.co = mwi @ pw
+        for x in cverts:
+            pw = mw @ x.co; d = (pw - S).length
+            if d < R + 0.0008: x.co = mwi @ (S + (pw - S).normalized() * (R + 0.0008))
+        bm.normal_update()
+        nflip2 = 0
+        for f in cfaces:
+            if f.is_valid and (mw.to_3x3() @ f.normal).dot(n) < -0.15: f.normal_flip(); nflip2 += 1
+        clean_rep[s] = (nflip, len(cverts), nflip2)
         # socket: extrude the rim inwards onto the ball (dark, no see-through in oblique views)
         rim_set = set(rims[s])
         redges = [e for e in bm.edges if e.is_boundary and e.verts[0] in rim_set and e.verts[1] in rim_set]
@@ -608,6 +637,35 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
     cor.matrix_world = Matrix.Translation(S) @ Rot @ Matrix.Scale(R, 4)
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     cor.data.materials.append(_cornea_material("eye_cornea_clear"))
+    # clip ball + cornea to the rim cone (eyes3): whatever lies outside the lid opening (seen from S) can only
+    # poke through the skin (dark crescents / cyan cornea fringe), never be seen through the opening
+    ball_clip = None
+    clip_m = math.radians(cfg.get("ball_clip_margin_deg", 5.0))
+    if rims[-1] and clip_m > 0:
+        rp = []
+        for vv in rims[-1]:
+            d = (mw @ vv.co - S).normalized()
+            rp.append((math.atan2(d.dot(y_ax), d.dot(x_ax)), math.acos(max(-1.0, min(1.0, d.dot(g))))))
+        rp.sort()
+        az = [x[0] for x in rp]; al = [x[1] for x in rp]
+        az = [az[-1] - 2 * math.pi] + az + [az[0] + 2 * math.pi]; al = [al[-1]] + al + [al[0]]
+        def alpha_at(a_):
+            for k in range(len(az) - 1):
+                if az[k] <= a_ <= az[k + 1]:
+                    t = (a_ - az[k]) / max(1e-9, az[k + 1] - az[k]); return al[k] * (1 - t) + al[k + 1] * t
+            return al[0]
+        ball_clip = []
+        for ob in (ball, cor):
+            bmb = bmesh.new(); bmb.from_mesh(ob.data); M = ob.matrix_world
+            dead = []
+            for vv in bmb.verts:
+                d = ((M @ vv.co) - S).normalized()
+                ang = math.acos(max(-1.0, min(1.0, d.dot(g))))
+                if ang > alpha_at(math.atan2(d.dot(y_ax), d.dot(x_ax))) + clip_m: dead.append(vv)
+            ball_clip.append(len(dead))
+            bmesh.ops.delete(bmb, geom=dead, context="VERTS")
+            bmb.to_mesh(ob.data); bmb.free(); ob.data.update()
+        ball_clip.append([round(math.degrees(min(al)), 1), round(math.degrees(max(al)), 1)])
     ball_r = _mirror_obj(ball, "eye_R", x0); cor_r = _mirror_obj(cor, "eye_cornea_R", x0)
     for ob in (ball, cor, ball_r, cor_r):
         vg = ob.vertex_groups.new(name=head_bone); vg.add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
@@ -624,17 +682,18 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     uv = l[uv_layer].uv; samp.append(tex[int(uv.y % 1 * H_) % H_, int(uv.x % 1 * W_) % W_, :3])
         fur_col = tuple(float(x) for x in np.median(np.array(samp), 0)) if samp else (0.8, 0.8, 0.8)
         lum = sum(fur_col) / 3; fur_col = (lum * 1.01, lum, lum * 0.98)
-        neutral_amt = cfg.get("neutral_amt", 0.75)
+        neutral_amt = cfg.get("neutral_amt", 0.75); desat_span = cfg.get("desat_span", 1.4); desat_full = cfg.get("desat_full", 1.0)
+        neutral_span = cfg.get("neutral_span", 0.85)
         for s in (-1, 1):
             c, n, u, v, g = frames[s]; inside = insides[s]
             for f in bm.faces:
                 q = [inside(mw @ l.vert.co) for l in f.loops]
-                if min(q) > 3.2: continue
+                if min(q) > max(3.2, (desat_full + desat_span) ** 2, (1.05 + neutral_span) ** 2): continue
                 uvs = [l[uv_layer].uv.copy() for l in f.loops]
                 dv = [(mw @ l.vert.co - c).dot(v) for l in f.loops]
                 rimv = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / (0.20 if d > 0 else 0.34))) if x < 98 else 1.0 for x, d in zip(q, dv)]
-                band = [max(0.0, min(1.0, (math.sqrt(x) - 1.0) / 1.4)) if x < 98 else 1.0 for x in q]
-                nband = [max(0.0, min(1.0, (math.sqrt(x) - 1.05) / 0.85)) if x < 98 else 1.0 for x in q]
+                band = [max(0.0, min(1.0, (math.sqrt(x) - desat_full) / desat_span)) if x < 98 else 1.0 for x in q]
+                nband = [max(0.0, min(1.0, (math.sqrt(x) - 1.05) / neutral_span)) if x < 98 else 1.0 for x in q]
                 wet = [(1.0 if (x >= 98 or d > -0.002) else min(1.0, abs(math.sqrt(x) - 1.03) / 0.05)) for x, d in zip(q, dv)]
                 for i in range(1, len(uvs) - 1):
                     tri = (uvs[0], uvs[i], uvs[i + 1]); ix = (0, i, i + 1)
@@ -721,5 +780,5 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
               "gaze_L": [round(t, 3) for t in gL], "gaze_R": [round(t, 3) for t in gR],
               "convergence_point": [round(t, 3) for t in conv], "convergence_dist_m": round((conv - (SL + SR) / 2).length, 2),
               "inward_deg_each": round(math.degrees(math.atan2(abs(gL.x), -gL.y)), 2),
-              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])]}
+              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])], "clean": [clean_rep.get(-1), clean_rep.get(1)], "ball_clip": ball_clip}
     return protect, report

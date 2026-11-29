@@ -57,5 +57,13 @@
  "gaze_m": 2.0,
  "iris_deg": 50,
  "pupil_deg": 13,
- "iris_recess": 0.55
+ "iris_recess": 0.55,
+ "desat_span": 1.0,
+ "ball_clip_margin_deg": 12.0,
+ "clean_scale": 2.3,
+ "clean_iter": 12,
+ "clean_factor": 0.5,
+ "hole_max_perimeter_m": 0.04,
+ "desat_full": 2.0,
+ "neutral_span": 1.5
 }

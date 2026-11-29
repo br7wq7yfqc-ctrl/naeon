@@ -1,5 +1,5 @@
 ## Eye material overrides for imported hero GLBs (glTF has no refraction).
-## eye_cornea_*  -> clear premultiplied-alpha layer with a sharp clear-coat highlight;
+## eye_cornea_*  -> additive premultiplied layer: soft highlight, no grazing-angle fringe;
 ## eye_L / eye_R -> moist (roughness 0.42) iris/sclera; eye_socket_dark -> matte, never furred.
 class_name HeroEyeMaterials
 extends RefCounted
@@ -39,18 +39,37 @@ static func apply(root: Node) -> int:
 	return n
 
 
-static func cornea_material() -> StandardMaterial3D:
-	var c := StandardMaterial3D.new()
+## Cornea: purely additive premultiplied layer. One soft highlight per light (Blinn-Phong) faded out at
+## grazing angles so the dome edge never shows a coloured (cyan rim-light) fringe; tiny view-facing sheen.
+const CORNEA_SHADER := """
+shader_type spatial;
+render_mode blend_premul_alpha, cull_back, depth_draw_never, ambient_light_disabled;
+uniform float spec_power = 90.0;
+uniform float spec_strength = 0.55;
+uniform float edge_lo = 0.25;
+uniform float edge_hi = 0.6;
+varying float facing;
+void fragment() {
+	ALBEDO = vec3(0.0);
+	ALPHA = 0.0;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+	facing = smoothstep(edge_lo, edge_hi, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+	EMISSION = vec3(0.012) * facing;
+}
+void light() {
+	vec3 h = normalize(LIGHT + VIEW);
+	float s = pow(max(dot(NORMAL, h), 0.0), spec_power) * spec_strength * facing;
+	SPECULAR_LIGHT += s * LIGHT_COLOR * ATTENUATION * mix(vec3(1.0), vec3(1.0, 0.97, 0.92), 0.5);
+}
+"""
+
+
+static func cornea_material() -> Material:
+	var sh := Shader.new()
+	sh.code = CORNEA_SHADER
+	var c := ShaderMaterial.new()
 	c.resource_name = "eye_cornea_clear"
-	c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	c.blend_mode = BaseMaterial3D.BLEND_MODE_PREMULT_ALPHA
-	c.albedo_color = Color(0, 0, 0, 0)
-	c.metallic = 0.0
-	c.metallic_specular = 0.9
-	c.roughness = CORNEA_ROUGHNESS
-	c.clearcoat_enabled = true
-	c.clearcoat = 1.0
-	c.clearcoat_roughness = CORNEA_CLEARCOAT_ROUGHNESS
-	c.cull_mode = BaseMaterial3D.CULL_BACK
+	c.shader = sh
 	c.render_priority = 1
 	return c
