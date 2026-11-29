@@ -18,8 +18,7 @@
   0.52,
   0.1
  ],
- "rim_dark": 0.035,
- "depth_ratio": 0.9,
+ "rim_dark": 0.03,
  "lean_fix": {
   "run": {
    "mixamorig:Spine": -10,
@@ -37,10 +36,7 @@
   "eye_clear_m": 0.024
  },
  "a_out": 0.018,
- "yaw_out_deg": 8,
- "cornea_bulge": 0.35,
- "ruv_ratio": 1.05,
- "near_check_scale": 1.35,
+ "cornea_bulge": 0.22,
  "rim_percentile": 0.7,
  "lid_falloff_m": 0.008,
  "nose": {
@@ -56,5 +52,10 @@
   "rough": 0.46,
   "normal_strength": 0.5,
   "z_min_rel": -0.022
- }
+ },
+ "eye_r_ratio": 1.0,
+ "gaze_m": 2.0,
+ "iris_deg": 50,
+ "pupil_deg": 13,
+ "iris_recess": 0.55
 }

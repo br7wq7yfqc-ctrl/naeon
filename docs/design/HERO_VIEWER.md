@@ -75,3 +75,15 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
   `ruv_ratio`, `rim_percentile` + веки «ложатся» на яблоко (`lid_falloff_m`) — радужка читается в профиль.
 - Экспорт текстур JPEG q90 (`HERO_IMG_FMT`/`HERO_IMG_Q`): Эгида LOD0 38.6 → 9.9 МБ, LOD1 14.0 → 3.4 МБ.
 - Быстрый предпросмотр лица без экспорта: `HERO_PREVIEW=1`. Shots: добавлен `viewer_<id>_face_nose.png`.
+
+## Eyes v3 (symmetric, converging, non-plastic)
+- `hero_eyes.py`: skin around both eyes is mirror-averaged (`sym_inner_m/sym_outer_m`), the left eye frame is
+  built from both raycasts and mirrored about the head midline; eye_R / eye_cornea_R are exact mirror copies
+  (`mirror_error_mm` = 0). Eye axes aim at a convergence point `gaze_m` (2 m) in front, ~1.35° inward each — no outward yaw.
+- Ball apex sits `protrude_m` (3.5 mm) in front of the mean rim plane; lids drape radially; socket faces use `eye_socket_dark`.
+- Iris: radial fibres, collarette, dark limbal ring, larger round pupil, top lid-contact AO, recessed under a separate
+  cornea dome (`iris_recess`, `cornea_bulge`). Lids: neutral fur colour over the old painted liner, black rim, wet lower-lid line.
+- Blender cornea = Add(Transparent, glossy Principled); `finalize_for_export()` converts it to Principled alpha 0.06 for glTF.
+- Godot: `HeroEyeMaterials.apply()` (scripts/tools/hero_eye_materials.gd) swaps the cornea for a premultiplied-alpha
+  clear-coat StandardMaterial3D, eye roughness 0.42; eye_* surfaces are skipped by the fur shells.
+- Viewer shots add `34L`, `profileL`, `eyes` (front close-up).

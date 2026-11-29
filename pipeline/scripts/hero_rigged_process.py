@@ -138,6 +138,8 @@ for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
     try: sc.render.engine = eng; break
     except TypeError: pass
 sc.render.resolution_x, sc.render.resolution_y = 1024, 1280
+try: sc.eevee.use_raytracing = True      # cornea refraction in Eevee Next
+except Exception: pass
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
 w.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.06, 0.08, 1)
 w.node_tree.nodes["Background"].inputs[1].default_value = 0.6
@@ -175,9 +177,13 @@ def face_shots(tag):
     shot(f"{name}_face_front{tag}.png", (0, -h * 0.55, h * 0.905), hc, lens=100)
     shot(f"{name}_face_34{tag}.png", (h * 0.36, -h * 0.42, h * 0.91), hc, lens=100)
     shot(f"{name}_face_profile{tag}.png", (h * 0.55, -0.06, h * 0.905), hc, lens=100)
+    shot(f"{name}_face_34L{tag}.png", (-h * 0.36, -h * 0.42, h * 0.91), hc, lens=100)
+    shot(f"{name}_face_profileL{tag}.png", (-h * 0.55, -0.06, h * 0.905), hc, lens=100)
     shot(f"{name}_eye_macro{tag}.png", (h * 0.10, -h * 0.30, h * 0.915), (0.03, -0.09, h * 0.908), lens=100)
     shot(f"{name}_eye_macro_L{tag}.png", (-h * 0.10, -h * 0.30, h * 0.915), (-0.03, -0.09, h * 0.908), lens=100)
     shot(f"{name}_eye_profile{tag}.png", (h * 0.30, -0.10, h * 0.91), (0.05, -0.10, h * 0.908), lens=100)
+    shot(f"{name}_eye_profileL{tag}.png", (-h * 0.30, -0.10, h * 0.91), (-0.05, -0.10, h * 0.908), lens=100)
+    shot(f"{name}_eyes_front_macro{tag}.png", (0, -h * 0.40, h * 0.908), (0, -0.09, h * 0.908), lens=135)
     shot(f"{name}_nose_macro{tag}.png", (h * 0.06, -h * 0.30, h * 0.885), (0.0, -0.19, h * 0.866), lens=100)
 
 HCFG = json.load(open(EYES_CFG)) if EYES_CFG else {}
@@ -205,6 +211,8 @@ if os.environ.get("HERO_PREVIEW"):   # quick iteration: face renders only, no ex
 if HCFG.get("fur_mask") is not None:
     import hero_fur_mask
     info["fur_mask"] = hero_fur_mask.add_fur_mask(obj, HCFG)
+if HCFG.get("eyes"):
+    hero_eyes.finalize_for_export()
 export(os.path.join(out_dir, f"{name}_lod0.glb"))
 arm.data.pose_position = "REST"
 mid = (0, 0, h * 0.5); d = h * 2.6
