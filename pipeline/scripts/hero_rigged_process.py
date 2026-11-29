@@ -122,7 +122,9 @@ def export(path):
     arm.data.pose_position = "POSE"
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                               export_apply=False, export_skins=True, export_animations=True,
-                              export_animation_mode="ACTIONS", export_image_format="AUTO", export_force_sampling=True)
+                              export_animation_mode="ACTIONS", export_image_format="AUTO", export_force_sampling=True,
+                              **({"export_vertex_color": "ACTIVE", "export_active_vertex_color_when_no_material": True}
+                                 if obj.data.color_attributes.get("fur") else {}))
 
 os.makedirs(out_dir, exist_ok=True); os.makedirs(render_dir, exist_ok=True)
 limit_tex(4096)
@@ -187,6 +189,9 @@ if HCFG.get("eyes"):
     info["eyes"] = rep_eyes
     eye_objs = [o for o in sc.objects if o.name.startswith("eye_")]
     face_shots("_after")
+if HCFG.get("fur_mask") is not None:
+    import hero_fur_mask
+    info["fur_mask"] = hero_fur_mask.add_fur_mask(obj, HCFG)
 export(os.path.join(out_dir, f"{name}_lod0.glb"))
 arm.data.pose_position = "REST"
 mid = (0, 0, h * 0.5); d = h * 2.6

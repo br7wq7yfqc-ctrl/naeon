@@ -58,3 +58,12 @@ scripts/hero_viewer.sh shots <dir>   # скриншоты viewer_<hero>.png и v
 (янтарная радужка, зрачок, лимбальное кольцо, roughness 0.08 + clearcoat → KHR_materials_clearcoat), 100% вес на `mixamorig:Head`.
 Вершины век защищены от децимации LOD1. Рендеры до/после: `{name}_face_{front,34,profile}_{before,after}.png`, `{name}_eye_macro_*`.
 В Godot режим shots сохраняет `viewer_<id>_face_{front,34,profile}.png`.
+
+## Мех (F) и правки анимации
+- `pipeline/scripts/hero_fur_mask.py` пишет вершинный цвет `fur` (RGB=1, A=маска: кости Head/Neck, без тёмного носа/губ и зоны глаз) → glTF COLOR_0.
+- `godot/shaders/hero_fur_shell.gdshader` — shell fur: 14 оболочек через `next_pass` базового материала, длина 12 мм, лёгкая гравитация.
+  Клавиша **F** включает/выключает мех (только поверхности с маской). В режиме shots: `viewer_<id>_face_{front,34,profile}_fur.png`, `viewer_<id>_fur.png`.
+- `pipeline/scripts/hero_anim_fix.py` — `lean_fix` в hero cfg: доворот позвоночника в мировой оси X по кадрам (Эгида, run: наклон корпуса 33° → 15°).
+- LOD1: когти (дистальные фаланги пальцев рук и пальцы ног) защищены от децимации.
+- Экспорт идёт в POSE-режиме (в REST экспорт с force_sampling запекал плоские анимации).
+- `pipeline/scripts/hero_detail_shots.py` — рендеры кистей, стоп/подошв и бега сбоку для проверки LOD.

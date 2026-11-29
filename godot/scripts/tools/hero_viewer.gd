@@ -4,6 +4,7 @@ extends Node3D
 ## Missing GLB -> placeholder capsule with the hero name. See docs/design/HERO_VIEWER.md.
 ## Controls: 1-5 / Left-Right = hero, LMB/RMB drag = orbit, wheel = zoom, Space = pause turntable, L = LOD0/LOD1,
 ## A = cycle animation (idle/walk/run) for rigged heroes (GLB with an AnimationPlayer, e.g. Egida v2).
+## F = shell fur on/off (surfaces with a vertex-colour fur mask, written by pipeline/scripts/hero_fur_mask.py).
 ## Screenshot mode: godot --path godot res://scenes/tools/hero_viewer.tscn -- --shots=<abs_dir>
 
 const HERO_DIR := "res://local/heroes/"
@@ -17,6 +18,8 @@ const HEROES := [
 ]
 const SPACING := 3.6
 const CYAN := Color(0.2, 0.85, 1.0)
+const FUR_SHADER := preload("res://shaders/hero_fur_shell.gdshader")
+const FUR_SHELLS := 14
 
 var _cur := 0
 var _lod := 0
@@ -35,6 +38,7 @@ var _shots_dir := ""
 const ANIM_CYCLE := ["idle", "walk", "run"]
 var _anim_players: Array = []
 var _anim_idx: Array[int] = []
+var _fur := false
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -289,6 +293,41 @@ func _load_hero(i: int) -> void:
 	_anim_players[i] = _find_anim_player(node)
 	if _anim_players[i]:
 		_play_anim(i, _anim_idx[i])
+	if _fur:
+		_apply_fur(i, true)
+
+# ---------- shell fur (F) ----------
+func _apply_fur(i: int, on: bool) -> int:
+	var n := 0
+	if _models[i] == null:
+		return n
+	for mi in _models[i].find_children("*", "MeshInstance3D", true, false):
+		var m: Mesh = mi.mesh
+		if m == null:
+			continue
+		for s in m.get_surface_count():
+			if (m.surface_get_format(s) & Mesh.ARRAY_FORMAT_COLOR) == 0:
+				continue
+			var base := mi.get_active_material(s) as BaseMaterial3D
+			if base == null:
+				continue
+			base.vertex_color_use_as_albedo = false   # colour carries only the fur mask
+			if not on:
+				base.next_pass = null
+				continue
+			var prev: ShaderMaterial = null
+			for k in FUR_SHELLS:
+				var sm := ShaderMaterial.new()
+				sm.shader = FUR_SHADER
+				sm.set_shader_parameter("shell_h", float(k + 1) / FUR_SHELLS)
+				sm.set_shader_parameter("albedo_tex", base.albedo_texture)
+				if prev == null:
+					base.next_pass = sm
+				else:
+					prev.next_pass = sm
+				prev = sm
+			n += 1
+	return n
 
 # ---------- animation (rigged GLBs) ----------
 func _find_anim_player(n: Node) -> AnimationPlayer:
@@ -373,7 +412,7 @@ func _build_camera_and_ui() -> void:
 	_label.add_theme_constant_override("outline_size", 6)
 	cl.add_child(_label)
 	var help := Label.new()
-	help.text = "1-5 / ←→ герой   ЛКМ/ПКМ вращение   колесо зум   Space турнтейбл   L LOD   A анимация"
+	help.text = "1-5 / ←→ герой   ЛКМ/ПКМ вращение   колесо зум   Space турнтейбл   L LOD   A анимация   F мех"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.position = Vector2(32, -48)
@@ -392,7 +431,7 @@ func _select(i: int, snap := false) -> void:
 	_spot.global_position = _turntables[_cur].global_position + Vector3(0.5, 5.5, 2.5)
 	_spot.look_at(_turntables[_cur].global_position + Vector3(0, hh * 0.5, 0))
 	var src := "GLB" if not (_models[_cur] and _models[_cur].get_child_count() > 1 and _models[_cur].get_child(1) is Label3D) else "плейсхолдер"
-	_label.text = "%s — %s\nрост %d см · LOD%d · %s%s" % [hero["name"], hero["role"], int(round(hh * 100)), _lod, src, _anim_label(_cur)]
+	_label.text = "%s — %s\nрост %d см · LOD%d · %s%s%s" % [hero["name"], hero["role"], int(round(hh * 100)), _lod, src, _anim_label(_cur), " · мех: вкл (F)" if _fur else ""]
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -409,6 +448,11 @@ func _unhandled_input(e: InputEvent) -> void:
 				if _anim_players[_cur]:
 					_play_anim(_cur, _anim_idx[_cur] + 1)
 					_select(_cur)
+			KEY_F:
+				_fur = not _fur
+				for k in HEROES.size():
+					_apply_fur(k, _fur)
+				_select(_cur)
 			KEY_L:
 				_lod = 1 - _lod
 				for k in HEROES.size():
@@ -481,6 +525,27 @@ func _take_shots() -> void:
 			for f in 12:
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face_%s.png" % [hid, fv[0]]))
+		if _apply_fur(i, true) > 0:
+			_fur = true
+			_select(i, true)
+			for fv in [["front", 0.0], ["34", 0.7], ["profile", PI * 0.5]]:
+				_focus = _turntables[i].global_position + Vector3(0, hh * 0.905, 0)
+				_focus_target = _focus
+				_dist = 0.6
+				_yaw = fv[1]
+				_pitch = -0.03
+				_update_cam()
+				for f in 12:
+					await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_face_%s_fur.png" % [hid, fv[0]]))
+			_select(i, true)
+			_yaw = 0.6
+			_update_cam()
+			for f in 12:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(_shots_dir.path_join("viewer_%s_fur.png" % hid))
+			_apply_fur(i, false)
+			_fur = false
 		_pitch = -0.12
 	# overview
 	_focus = Vector3(0, 1.3, 0)
