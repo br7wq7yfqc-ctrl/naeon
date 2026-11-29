@@ -483,6 +483,11 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     for kk, wk in enumerate(w):
                         for gi, gw in fdef[kk].items(): acc[gi] = acc.get(gi, 0.0) + gw * wk
                     for gi, gw in acc.items(): vv[dl][gi] = gw
+        # lid margin (rim -> first ring): matte dark socket material -> no lit/unpainted white strip under the lid
+        if cfg.get("margin_socket", True):
+            r0 = set(rv[0])
+            for f in newf:
+                if f.is_valid and sum(1 for x in f.verts if x in r0) >= 2: f.material_index = sock_idx
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
         rims[s] = rv[0]; zip_flip[s] = (flips, len(outer), len(loops_), nweld)
     shards_removed = {s: zip_flip[s] for s in zip_flip}
@@ -786,6 +791,27 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
                     if best is None or dist < best[1]: best = (loc, dist)
                 if best is not None: moves[x] = best[0]
             for x, loc in moves.items(): x.co = loc; crack_snapped += 1
+    # rigid lids (eyes3): the balls are 100% Head; skin around the eyes gets Head weight too (smooth falloff),
+    # otherwise neck/jaw influence moves the lids relative to the ball in animation -> poke-through / jagged clip edge
+    head_rigid = 0
+    dlay = bm.verts.layers.deform.active
+    hg = obj.vertex_groups.get(head_bone)
+    r_in, r_out = cfg.get("head_rigid_in", 2.6), cfg.get("head_rigid_out", 4.0)
+    if dlay is not None and hg is not None and r_out > r_in:
+        for vv in bm.verts:
+            p = mw @ vv.co
+            q = min(f(p) for f in insides.values())
+            r_ = math.sqrt(q) if q < 98 else 99.0
+            if r_ >= r_out: continue
+            t = 1.0 - max(0.0, min(1.0, (r_ - r_in) / (r_out - r_in))); t = t * t * (3 - 2 * t)
+            w = vv[dlay]
+            tot = sum(w.values()) or 1.0
+            new = {gi: gw / tot * (1 - t) for gi, gw in w.items()}
+            new[hg.index] = new.get(hg.index, 0.0) + t
+            for gi in list(w.keys()): del w[gi]
+            for gi, gw in new.items():
+                if gw > 1e-4: w[gi] = gw
+            head_rigid += 1
     diag = {}
     bm.normal_update()
 
@@ -820,5 +846,5 @@ def add_eyes(obj, arm, cfg, head_bone="mixamorig:Head"):
               "gaze_L": [round(t, 3) for t in gL], "gaze_R": [round(t, 3) for t in gR],
               "convergence_point": [round(t, 3) for t in conv], "convergence_dist_m": round((conv - (SL + SR) / 2).length, 2),
               "inward_deg_each": round(math.degrees(math.atan2(abs(gL.x), -gL.y)), 2),
-              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])], "clean": [clean_rep.get(-1), clean_rep.get(1)], "ball_clip": ball_clip, "crack_snapped": crack_snapped}
+              "lid_verts_moved": moved, "rim_shards_removed": [shards_removed[-1], shards_removed[1]], "sym_verts": sym_moved, "open_edges_backfaces": [diag[-1], diag[1]], "holes_closed_tris": holes_closed, "zip_fallback": zip_used, "hole_loops": hole_dbg, "rim_verts": [len(rims[-1]), len(rims[1])], "clean": [clean_rep.get(-1), clean_rep.get(1)], "ball_clip": ball_clip, "crack_snapped": crack_snapped, "head_rigid_verts": head_rigid}
     return protect, report
