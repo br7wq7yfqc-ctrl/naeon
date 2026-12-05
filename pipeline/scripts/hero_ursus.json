@@ -132,5 +132,32 @@
    "grow": 2,
    "blend": 0.9
   }
- ]
+ ],
+ "cover_plate": {
+  "centre": [
+   -0.463,
+   0.098,
+   1.788
+  ],
+  "size": [
+   0.1,
+   0.12
+  ],
+  "y_min": 0.038,
+  "offset": 0.003,
+  "thickness": 0.004,
+  "bevel": 0.0012,
+  "bevel_seg": 2,
+  "subdiv": 12,
+  "corner": 0.28,
+  "metal": 0.42,
+  "rough": 0.5,
+  "lod1_ratio": 0.4,
+  "name": "cover_plate",
+  "color": [
+   0.73,
+   0.74,
+   0.76
+  ]
+ }
 }

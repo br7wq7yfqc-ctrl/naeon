@@ -2,14 +2,23 @@
 Blender -b --python hero_closeup.py -- <lod0.glb> <out_prefix> <name:cx,cy,cz:tx,ty,tz[:lens]> ...   (sun + env light, 900x720)"""
 import bpy, sys
 from mathutils import Vector
+import os
 a = sys.argv[sys.argv.index("--") + 1:]; glb, pre, views = a[0], a[1], a[2:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
 for o in list(bpy.data.objects):
     if o.name.startswith("Icosphere"): bpy.data.objects.remove(o)
-for o in bpy.data.objects:
-    if o.type == "ARMATURE": o.data.pose_position = "REST"
 import os
+for o in bpy.data.objects:
+    if o.type == "ARMATURE":
+        act = os.environ.get("HERO_ACTION")
+        if act and bpy.data.actions.get(act):
+            o.data.pose_position = "POSE"
+            if o.animation_data is None: o.animation_data_create()
+            o.animation_data.action = bpy.data.actions[act]
+            bpy.context.scene.frame_set(int(os.environ.get("HERO_FRAME", "12")))
+        else:
+            o.data.pose_position = "REST"
 if os.environ.get("HERO_DEBUG") == "nonormal":   # geometry only: drop the normal map
     for m in bpy.data.materials:
         if m.use_nodes:

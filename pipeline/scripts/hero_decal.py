@@ -392,3 +392,253 @@ def smooth_regions(obj, regions):
         rep.append(smooth_verts(obj, w, rg.get("iter", 6), rg.get("fac", 0.5)) if w else 0)
     return rep
 
+
+
+def cover_plate(obj, arm, cfg):
+    """Overlay armour plate that sits on the shoulder (shrinkwrap + offset, solidify, bevel).
+    cfg: centre, size [width, height] metres (local u,v), y_min (do not overlap the kept X),
+    offset, thickness, bevel, subdiv, color (optional RGB), metal, rough."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    import bmesh
+    arm.data.pose_position = "REST"; bpy.context.view_layer.update()
+    mw = obj.matrix_world; imw = mw.inverted(); me = obj.data
+    cen = Vector(cfg["centre"]); sx, sy = cfg.get("size", [0.10, 0.12]); sx, sy = sx / 2, sy / 2
+    off = float(cfg.get("offset", 0.003)); thick = float(cfg.get("thickness", 0.004))
+    y_min = float(cfg.get("y_min", -9)); nu = nv = int(cfg.get("subdiv", 20))
+    cr = float(cfg.get("corner", 0.28)) * min(sx, sy)
+    # area-weighted normal of nearby faces, flipped to point away from the body origin
+    acc = Vector((0, 0, 0)); wsum = 0.0
+    for p in me.polygons:
+        c = mw @ p.center
+        if (c - cen).length > 0.05: continue
+        n = (mw.to_3x3() @ p.normal).normalized(); a = max(p.area, 1e-8)
+        acc += n * a; wsum += a
+    n = (acc / max(wsum, 1e-8)).normalized()
+    com = Vector(sum((mw @ v.co for v in me.vertices), Vector()) / len(me.vertices))
+    if n.dot(cen - com) < 0: n = -n
+    up = Vector((0, 0, 1)); u = n.cross(up)
+    if u.length < 0.2: u = n.cross(Vector((0, 1, 0)))
+    u.normalize(); v = u.cross(n).normalized()
+    # rounded-rectangle grid in the tangent plane, front edge clamped at y_min
+    grid = []
+    for i in range(nv):
+        for j in range(nu):
+            px = (-1 + 2 * j / (nu - 1)) * sx; py = (-1 + 2 * i / (nv - 1)) * sy
+            if abs(px) > sx - cr and abs(py) > sy - cr:
+                cx, cy = (sx - cr) * (1 if px > 0 else -1), (sy - cr) * (1 if py > 0 else -1)
+                dx, dy = px - cx, py - cy; L = (dx * dx + dy * dy) ** 0.5
+                if L > cr: px, py = cx + dx / L * cr, cy + dy / L * cr
+            wco = cen + u * px + v * py
+            if wco.y < y_min and abs(u.y) > 1e-6:
+                px = (y_min - cen.y - v.y * py) / u.y; wco = cen + u * px + v * py
+            grid.append(wco)
+    faces = []
+    for i in range(nv - 1):
+        for j in range(nu - 1):
+            a = i * nu + j; b = a + 1; c = a + nu; d = c + 1
+            # skip slivers from the y_min clamp
+            pa, pb, pc, pd = grid[a], grid[b], grid[c], grid[d]
+            if (pb - pa).length < 1e-5 or (pd - pc).length < 1e-5: continue
+            faces.append((a, b, d, c))
+    pme = bpy.data.meshes.new("cover_plate")
+    pme.from_pydata([tuple(imw @ co) for co in grid], [], faces); pme.update()
+    pme.uv_layers.new(name="UVMap")
+    uv = pme.uv_layers.active.data
+    for pi, f in enumerate(pme.polygons):
+        for li in f.loop_indices:
+            vi = pme.loops[li].vertex_index; j = vi % nu; i = vi // nu
+            uv[li].uv = (j / (nu - 1), i / (nv - 1))
+    plate = bpy.data.objects.new(cfg.get("name", "cover_plate"), pme)
+    bpy.context.scene.collection.objects.link(plate)
+    plate.matrix_world = mw.copy()
+    # shrinkwrap onto the shoulder, then solidify and bevel (parented after weights)
+    sw = plate.modifiers.new("sw", "SHRINKWRAP")
+    sw.target = obj; sw.wrap_method = "NEAREST_SURFACEPOINT"; sw.offset = off; sw.wrap_mode = "ABOVE_SURFACE"
+    _apply(plate, sw.name)
+    so = plate.modifiers.new("so", "SOLIDIFY")
+    so.thickness = thick; so.offset = 1.0; so.use_even_offset = True; so.use_quality_normals = True
+    so.use_rim = True; so.use_rim_only = False
+    _apply(plate, so.name)
+    bv = plate.modifiers.new("bv", "BEVEL")
+    bv.width = float(cfg.get("bevel", 0.0012)); bv.segments = int(cfg.get("bevel_seg", 2)); bv.limit_method = "ANGLE"; bv.angle_limit = 1.15
+    _apply(plate, bv.name)
+    bpy.context.view_layer.objects.active = plate; plate.select_set(True)
+    bpy.ops.object.shade_smooth()
+    _transfer_weights(plate, obj)
+    # parent like the body, preserving world pose, then armature modifier
+    keep = plate.matrix_world.copy()
+    plate.parent = obj.parent; plate.parent_type = obj.parent_type
+    if plate.parent is not None:
+        plate.matrix_parent_inverse = plate.parent.matrix_world.inverted() @ keep
+    plate.matrix_world = keep
+    am = plate.modifiers.new("arm", "ARMATURE"); am.object = arm; am.use_vertex_groups = True
+    # PBR material matched to neighbouring armour, with rivets + panel lines in a small baked map
+    col = cfg.get("color") or _sample_armour_color(obj, cen, 0.12, 0.05)
+    mat = _plate_material(cfg.get("name", "cover_plate"), col, cfg.get("metal", 0.62), cfg.get("rough", 0.38))
+    pme.materials.append(mat)
+    # report
+    accw = {}
+    for v in plate.data.vertices:
+        for ge in v.groups: accw[plate.vertex_groups[ge.group].name] = accw.get(plate.vertex_groups[ge.group].name, 0) + ge.weight
+    s = sum(accw.values()) or 1
+    top = {k: round(v / s, 3) for k, v in sorted(accw.items(), key=lambda t: -t[1])[:6]}
+    arm.data.pose_position = "POSE"
+    return {"name": plate.name, "verts": len(pme.vertices), "tris": sum(len(p.vertices) - 2 for p in pme.polygons),
+            "normal": [round(x, 3) for x in n], "color": [round(float(x), 3) for x in col], "weights": top}
+
+
+def _apply(o, name):
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True); bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier=name)
+
+
+def _transfer_weights(plate, src):
+    from mathutils.bvhtree import BVHTree
+    import bmesh
+    sm, pm = src.data, plate.data
+    for g in src.vertex_groups:
+        if plate.vertex_groups.get(g.name) is None: plate.vertex_groups.new(name=g.name)
+    bm = bmesh.new(); bm.from_mesh(sm); bm.faces.ensure_lookup_table(); bm.verts.ensure_lookup_table()
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.faces.ensure_lookup_table()
+    tree = BVHTree.FromBMesh(bm)
+    vg_of = [{ge.group: ge.weight for ge in v.groups} for v in sm.vertices]
+    buckets = {g.index: [] for g in plate.vertex_groups}
+    # map source group index -> plate group index (same names)
+    sm_to_pl = {g.index: plate.vertex_groups[g.name].index for g in src.vertex_groups}
+    miss = 0
+    pimw = plate.matrix_world; simw = src.matrix_world.inverted()
+    for v in pm.vertices:
+        hit = tree.find_nearest(simw @ (pimw @ v.co))
+        if hit[0] is None: miss += 1; continue
+        _loc, _n, fi, _d = hit
+        f = bm.faces[fi]
+        vs = list(f.verts)
+        if len(vs) < 3: continue
+        w = _bary(v.co, vs[0].co, vs[1].co, vs[2].co)
+        acc = {}
+        for wi, vid in zip(w, (vs[0].index, vs[1].index, vs[2].index)):
+            for gi, wt in vg_of[vid].items(): acc[gi] = acc.get(gi, 0.0) + wi * wt
+        for gi, wt in acc.items():
+            if wt > 1e-4: buckets[sm_to_pl[gi]].append((v.index, min(1.0, float(wt))))
+    for gi, pairs in buckets.items():
+        name = plate.vertex_groups[gi].name
+        if pairs: plate.vertex_groups[name].add([i for i, _ in pairs], 0.0, "REPLACE")
+        for i, w in pairs: plate.vertex_groups[name].add([i], w, "REPLACE")
+    bm.free()
+    return miss
+
+
+def _bary(p, a, b, c):
+    from mathutils import Vector
+    v0, v1, v2 = b - a, c - a, p - a
+    d00, d01, d11 = v0.dot(v0), v0.dot(v1), v1.dot(v1)
+    d20, d21 = v2.dot(v0), v2.dot(v1)
+    den = d00 * d11 - d01 * d01
+    if abs(den) < 1e-16: return (1.0, 0.0, 0.0)
+    v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den; u = 1 - v - w
+    # clamp to triangle
+    if u < 0 and v < 0: return (0, 0, 1) if w > 0 else (1, 0, 0)
+    if u < 0: return (0, 1 - max(0, min(1, w)), max(0, min(1, w)))  # rough
+    return (max(0.0, u), max(0.0, v), max(0.0, w))
+
+
+def _sample_armour_color(obj, cen, r, hole):
+    img = next((i for i in bpy.data.images if i.name.lower().startswith("color") and i.size[0] >= 1024), None)
+    if img is None: return [0.73, 0.74, 0.76]
+    W, H = img.size; C = np.array(img.pixels[:], np.float32).reshape(H, W, 4)
+    me, uvl, mw = obj.data, obj.data.uv_layers.active.data, obj.matrix_world
+    cols = []
+    for p in me.polygons:
+        c = mw @ p.center; d = (c - cen).length
+        if d > r or d < hole: continue
+        px = _face_px(p, uvl, W, H)
+        if px is None: continue
+        rgb = C[px[0], px[1], :3]
+        lum = rgb @ np.array([0.299, 0.587, 0.114])
+        keep = (lum > 0.25) & (lum < 0.85) & (rgb[:, 0] < 1.15 * rgb[:, 1])
+        if keep.any(): cols.append(rgb[keep])
+    if not cols: return [0.73, 0.74, 0.76]
+    return np.median(np.concatenate(cols), 0).tolist()
+
+
+def _plate_material(name, col, metal, rough):
+    """Small unique PBR maps: plate colour, recessed panel frame + rivets, matching metal/rough."""
+    res = 512
+    C = np.zeros((res, res, 4), np.float32); N = np.zeros_like(C); O = np.zeros_like(C)
+    C[..., :3] = col; C[..., 3] = 1
+    N[..., 0] = 0.5; N[..., 1] = 0.5; N[..., 2] = 1; N[..., 3] = 1
+    O[..., 0] = 1; O[..., 1] = rough; O[..., 2] = metal; O[..., 3] = 1
+    yy, xx = np.mgrid[0:res, 0:res]
+    u, v = xx / (res - 1), yy / (res - 1)
+    # inset frame (panel line ~2.5 mm visually)
+    m = 0.08; line = 0.018
+    fx = np.minimum(u - m, 1 - m - u); fy = np.minimum(v - m, 1 - m - v)
+    frame = (np.minimum(fx, fy) < line) & (np.minimum(fx, fy) > 0) & (u > m - line) & (u < 1 - m + line) & (v > m - m * 0 + m - line)
+    frame = ((np.abs(fx) < line) | (np.abs(fy) < line)) & (u >= m - line) & (u <= 1 - m + line) & (v >= m - line) & (v <= 1 - m + line) & ((fx >= -line) & (fy >= -line))
+    # cleaner: distance to the inset rectangle border
+    def rect_dist(u, v, x0, y0, x1, y1):
+        dx = np.maximum(x0 - u, u - x1); dy = np.maximum(y0 - v, v - y1)
+        # outside both? use corner euclid; else the inside-or-edge 1d distance
+        out = (dx > 0) & (dy > 0)
+        d = np.where(out, np.hypot(dx, dy), np.maximum(dx, dy))  # negative inside
+        # we want |distance to the outline|, so:
+        # for points, distance to border = abs of the in-rect sdf if inside or the out dist
+        return np.where((u >= x0) & (u <= x1) & (v >= y0) & (v <= y1),
+                        np.minimum(np.minimum(u - x0, x1 - u), np.minimum(v - y0, y1 - v)),
+                        np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)))
+    dframe = rect_dist(u, v, m, m, 1 - m, 1 - m)
+    # "inside distance to border": small positive near the inner side only looks recessed if we also mark a band
+    # Use signed sdf of the frame band: |d_border| < line/2, only inside the outer rect
+    inside = (u > m * 0.4) & (u < 1 - m * 0.4) & (v > m * 0.4) & (v < 1 - m * 0.4)
+    band = inside & (dframe < line)
+    # one horizontal panel split through the middle (does not form a letter/sign)
+    dsplit = np.abs(v - 0.5)
+    split = (dsplit < line * 0.7) & (u > m) & (u < 1 - m)
+    groove = band | split
+    C[groove, :3] *= 0.82
+    O[groove, 0] = 0.7; O[groove, 1] = min(0.95, rough + 0.15)
+    # groove normal: tilt toward the outside of the band
+    # dframe decreases toward the border from inside; gradient -> inward/outward
+    gy, gx = np.gradient(dframe)
+    gn = np.hypot(gx, gy) + 1e-6
+    nx, ny = 0.5 + 0.35 * gx / gn, 0.5 + 0.35 * gy / gn
+    N[groove, 0] = nx[groove]; N[groove, 1] = ny[groove]; N[groove, 2] = 0.85
+    # rivets at the four inset corners + mid long edges
+    rivets = [(m + 0.04, m + 0.04), (1 - m - 0.04, m + 0.04), (m + 0.04, 1 - m - 0.04), (1 - m - 0.04, 1 - m - 0.04),
+              (0.5, m + 0.04), (0.5, 1 - m - 0.04)]
+    rr = 0.028; hole = 0.011
+    for ru, rv in rivets:
+        d = np.hypot(u - ru, v - rv)
+        ring = (d <= rr) & (d >= hole)
+        cap = d < hole
+        C[ring, :3] *= 0.7; C[cap, :3] = np.clip(np.array(col) * 1.05, 0, 1)
+        O[ring, 1] = min(0.9, rough + 0.1); O[cap, 2] = min(0.85, metal + 0.1)
+        angx, angy = (u - ru) / (d + 1e-6), (v - rv) / (d + 1e-6)
+        N[ring, 0] = 0.5 + 0.4 * angx[ring]; N[ring, 1] = 0.5 + 0.4 * angy[ring]; N[ring, 2] = 0.8
+        N[cap, 0] = 0.5; N[cap, 1] = 0.5; N[cap, 2] = 1.0
+        O[d <= rr, 0] = np.minimum(O[d <= rr, 0], 0.85)
+    def pack(tag, arr, cs="sRGB" if False else "Non-Color"):
+        im = bpy.data.images.new(name + "_" + tag, res, res, alpha=True)
+        im.pixels[:] = arr.ravel(); im.pack()
+        return im
+    imC = bpy.data.images.new(name + "_Color", res, res, alpha=True); imC.colorspace_settings.name = "sRGB"; imC.pixels[:] = C.ravel(); imC.pack()
+    imN = bpy.data.images.new(name + "_Normal", res, res, alpha=True); imN.colorspace_settings.name = "Non-Color"; imN.pixels[:] = N.ravel(); imN.pack()
+    imO = bpy.data.images.new(name + "_ORM", res, res, alpha=True); imO.colorspace_settings.name = "Non-Color"; imO.pixels[:] = O.ravel(); imO.pack()
+    mat = bpy.data.materials.new(name); mat.use_nodes = True; nt = mat.node_tree
+    pb = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    def tex(im, loc):
+        t = nt.nodes.new("ShaderNodeTexImage"); t.image = im; t.location = loc; return t
+    tC, tN, tO = tex(imC, (-500, 200)), tex(imN, (-500, -200)), tex(imO, (-500, 0))
+    tN.image.colorspace_settings.name = "Non-Color"; tO.image.colorspace_settings.name = "Non-Color"
+    sep = nt.nodes.new("ShaderNodeSeparateColor"); sep.location = (-220, 0)
+    nrm = nt.nodes.new("ShaderNodeNormalMap"); nrm.location = (-220, -220); nrm.space = "TANGENT"
+    nt.links.new(tC.outputs["Color"], pb.inputs["Base Color"])
+    nt.links.new(tO.outputs["Color"], sep.inputs["Color"])
+    nt.links.new(sep.outputs["Green"], pb.inputs["Roughness"])
+    nt.links.new(sep.outputs["Blue"], pb.inputs["Metallic"])
+    nt.links.new(tN.outputs["Color"], nrm.inputs["Color"]); nt.links.new(nrm.outputs["Normal"], pb.inputs["Normal"])
+    if "Specular IOR Level" in pb.inputs: pb.inputs["Specular IOR Level"].default_value = 0.5
+    return mat

@@ -121,7 +121,7 @@ def export(path):
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True); obj.select_set(True); bpy.context.view_layer.objects.active = arm
     for o in bpy.context.scene.objects:
-        if o.name.startswith("eye_"): o.select_set(True)
+        if o.name.startswith("eye_") or o.name.startswith("cover_plate"): o.select_set(True)
     for a in bpy.data.actions: a.use_fake_user = True
     # sampled export bakes the *evaluated* pose: in REST mode every action would export flat (bug seen 2026-11-29)
     arm.data.pose_position = "POSE"
@@ -260,6 +260,9 @@ if HCFG.get("fur_matte") or HCFG.get("tone_erase"):
     import hero_decal
     if HCFG.get("fur_matte"): info["fur_matte"] = hero_decal.fur_matte(obj, HCFG["fur_matte"], arm)
     if HCFG.get("tone_erase"): info["tone_erase"] = hero_decal.tone_erase(obj, arm, HCFG["tone_erase"])
+if HCFG.get("cover_plate"):
+    import hero_decal
+    info["cover_plate"] = hero_decal.cover_plate(obj, arm, HCFG["cover_plate"])
 if HCFG.get("eyes"):
     hero_eyes.finalize_for_export()
 export(os.path.join(out_dir, f"{name}_lod0.glb"))
@@ -317,6 +320,13 @@ bpy.ops.object.modifier_apply(modifier=m.name)
 info["lod1_tris"] = tri_count(obj)
 obj.vertex_groups.remove(obj.vertex_groups["decimate_mask"])
 info["lod1_vertex_groups"] = len(obj.vertex_groups)
+if HCFG.get("cover_plate"):
+    for o in list(bpy.context.scene.objects):
+        if o.name.startswith("cover_plate") and o.type == "MESH":
+            bpy.context.view_layer.objects.active = o
+            md = o.modifiers.new("dec", "DECIMATE"); md.ratio = float(HCFG["cover_plate"].get("lod1_ratio", 0.4))
+            bpy.ops.object.modifier_apply(modifier=md.name)
+            info["cover_plate_lod1_tris"] = sum(len(p.vertices) - 2 for p in o.data.polygons)
 limit_tex(2048)
 export(os.path.join(out_dir, f"{name}_lod1.glb"))
 print("HERO_INFO " + json.dumps(info))
