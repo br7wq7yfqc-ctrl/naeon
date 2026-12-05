@@ -89,5 +89,23 @@
   "head_task": "97c8ce0f-bd5f-466a-ba6a-51619440dfe6",
   "z_cut": 0.8,
   "input": "pipeline/local/tripo_v3/headregen/ursus_anim_graft.glb"
- }
+ },
+ "tone_erase": [
+  {
+   "c": [
+    -0.015,
+    2.03
+   ],
+   "rx": 0.03,
+   "z": [
+    2.015,
+    2.047
+   ],
+   "y_max": -0.28,
+   "mode": "light",
+   "abs": 0.2,
+   "grow": 2,
+   "blend": 0.9
+  }
+ ]
 }

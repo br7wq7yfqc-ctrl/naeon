@@ -68,5 +68,39 @@
  "neutral_span": 1.6,
  "neutral_amt": 0.92,
  "wet_amt": 0.0,
- "rim_low_span": 0.30
+ "rim_low_span": 0.3,
+ "tone_erase": [
+  {
+   "c": [
+    -0.026,
+    1.652
+   ],
+   "rx": 0.022,
+   "z": [
+    1.64,
+    1.667
+   ],
+   "y_max": -0.03,
+   "mode": "light",
+   "k": 1.12,
+   "blend": 0.7
+  }
+ ],
+ "rough_regions": [
+  {
+   "c": [
+    -0.047,
+    1.679
+   ],
+   "rx": 0.06,
+   "z": [
+    1.62,
+    1.74
+   ],
+   "hole": 0.016,
+   "y_max": -0.03,
+   "min": 0.88,
+   "metal_max": 0.02
+  }
+ ]
 }

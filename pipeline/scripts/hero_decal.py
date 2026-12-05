@@ -38,6 +38,15 @@ def erase(obj, arm, dc):
     for _ in range(20):
         lab = np.abs(y - c0) > np.abs(y - c1); c0, c1 = y[~lab].mean(), y[lab].mean() if lab.any() else c1
     erase_ids = [red[i] for i in range(len(red)) if (lab[i] if dc.get("keep", "front") == "front" else True)]
+    groove = None
+    if dc.get("smooth"):   # engraved outline of the erased copy is geometry: relax the mesh around the erased faces
+        ec = np.array([np.array(mw @ me.polygons[i].center) for i in erase_ids]); cen = ec.mean(0)
+        rad = float(np.linalg.norm(ec - cen, axis=1).max()) + dc["smooth"].get("margin", 0.02)
+        wts = {}
+        for v in me.vertices:
+            d = float(np.linalg.norm(np.array(mw @ v.co) - cen))
+            if d < rad: t = 1 - d / rad; wts[v.index] = min(1.0, 1.6 * t)
+        groove = {"centre": [round(float(x), 3) for x in cen], "radius": round(rad, 3), "verts": smooth_verts(obj, wts, dc["smooth"].get("iter", 10), dc["smooth"].get("fac", 0.5))}
     # dilate to neighbouring faces in the box (the X strokes bleed over face borders)
     ev = {v for i in erase_ids for v in me.polygons[i].vertices}
     keep_ids = set(red) - set(erase_ids)
@@ -79,7 +88,7 @@ def erase(obj, arm, dc):
                 rg = binary_ring(Mall); A[Mall, 0] = np.median(A[rg, 0]) if rg.any() else 1.0
             im2.pixels[:] = A.ravel(); im2.pack(); flat.append(im2.name)
     arm.data.pose_position = "POSE"
-    return {"red_faces": len(red), "erased_faces": len(faces), "kept_faces": len(keep_ids), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill], "flattened": flat}
+    return {"red_faces": len(red), "erased_faces": len(faces), "kept_faces": len(keep_ids), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill], "flattened": flat, "groove": groove}
 
 
 def _face_px(p, uvl, W, H):
@@ -112,7 +121,9 @@ def fur_matte(obj, mc, arm=None):
     W, H = img.size; O = np.array(img.pixels[:], np.float32).reshape(H, W, 4); uvl = me.uv_layers.active.data
     thr = mc.get("thr", 0.5); n = 0; nf = 0
     for p in me.polygons:
-        if fv[list(p.vertices)].mean() < thr and not (zmin is not None and (mw @ p.center).z > zmin): continue
+        su = mc.get("strip_u")
+        in_strip = su is not None and np.mean([uvl[li].uv.x for li in p.loop_indices]) > su
+        if fv[list(p.vertices)].mean() < thr and not in_strip and not (zmin is not None and (mw @ p.center).z > zmin): continue
         px = _face_px(p, uvl, W, H)
         if px is None: continue
         O[px[0], px[1], 1] = np.maximum(O[px[0], px[1], 1], mc.get("rough_min", 0.8))
@@ -134,7 +145,7 @@ def tone_erase(obj, arm, regions):
         cx, cz = rg["c"]; pxs = []
         for p in me.polygons:
             w = mw @ p.center
-            if abs(w.x - cx) > rg["rx"] or not (rg["z"][0] <= w.z <= rg["z"][1]) or w.y > rg.get("y_max", 0.0): continue
+            if abs(w.x - cx) > rg["rx"] or not (rg["z"][0] <= w.z <= rg["z"][1]) or w.y > rg.get("y_max", 0.0) or w.y < rg.get("y_min", -9): continue
             if rg.get("hole") and ((w.x - cx) ** 2 + (w.z - cz) ** 2) ** 0.5 < rg["hole"]: continue
             px = _face_px(p, uvl, W, H)
             if px is not None: pxs.append(px)
@@ -142,11 +153,84 @@ def tone_erase(obj, arm, regions):
         R = np.concatenate([a[0] for a in pxs]); Cc = np.concatenate([a[1] for a in pxs])
         col = C[R, Cc, :3]; lum = col @ np.array([0.299, 0.587, 0.114]); k = rg.get("k", 1.35)
         med = np.percentile(lum, rg.get("ref_pct", 50))   # light streak covering most of the region: use a low percentile
-        bad = lum < med / k if rg.get("mode", "dark") == "dark" else lum > med * k
+        if "abs" in rg: bad = lum < rg["abs"] if rg.get("mode", "dark") == "dark" else lum > rg["abs"]
+        else: bad = lum < med / k if rg.get("mode", "dark") == "dark" else lum > med * k
+        if rg.get("grow"): bad = _grow_mask(bad, R, Cc, rg["grow"])
         good = col[~bad]; fill = np.median(good, 0) if len(good) else col.mean(0)
         b = rg.get("blend", 0.85)
         scaled = col[bad] * (med / np.maximum(lum[bad], 1e-3))[:, None]
         C[R[bad], Cc[bad], :3] = np.clip(b * fill + (1 - b) * scaled, 0, 1)
-        rep.append(int(bad.sum()))
+        rep.append({"n": int(bad.sum()), "of": int(len(lum)), "lum_p10_50_90": [round(float(x), 3) for x in np.percentile(lum, [10, 50, 90])]})
     img.pixels[:] = C.ravel(); img.pack(); arm.data.pose_position = "POSE"
     return rep
+
+
+def _grow_mask(bad, R, Cc, it):
+    """dilate a per-sample mask by `it` texels (via a scratch 2D map over the sampled texels' bounding box)"""
+    r0, c0 = R.min(), Cc.min(); M = np.zeros((R.max() - r0 + 1 + 2 * it, Cc.max() - c0 + 1 + 2 * it), bool)
+    M[R[bad] - r0 + it, Cc[bad] - c0 + it] = True; M = _dil(M, it)
+    return bad | M[R - r0 + it, Cc - c0 + it]
+
+
+def rough_regions(obj, arm, regions):
+    """Raise roughness (ORM G) / cap metal (B) on the texels of faces inside regions (same selector as tone_erase)."""
+    arm.data.pose_position = "REST"; bpy.context.view_layer.update()
+    img = next(i for i in bpy.data.images if i.name.lower().startswith("orm"))
+    W, H = img.size; O = np.array(img.pixels[:], np.float32).reshape(H, W, 4)
+    me = obj.data; uvl = me.uv_layers.active.data; mw = obj.matrix_world; rep = []
+    for rg in regions:
+        cx, cz = rg["c"]; n = 0
+        for p in me.polygons:
+            w = mw @ p.center
+            if abs(w.x - cx) > rg["rx"] or not (rg["z"][0] <= w.z <= rg["z"][1]) or w.y > rg.get("y_max", 0.0) or w.y < rg.get("y_min", -9): continue
+            if rg.get("hole") and ((w.x - cx) ** 2 + (w.z - cz) ** 2) ** 0.5 < rg["hole"]: continue
+            px = _face_px(p, uvl, W, H)
+            if px is None: continue
+            O[px[0], px[1], 1] = np.maximum(O[px[0], px[1], 1], rg.get("min", 0.85))
+            if "metal_max" in rg: O[px[0], px[1], 2] = np.minimum(O[px[0], px[1], 2], rg["metal_max"])
+            n += len(px[0])
+        rep.append(n)
+    img.pixels[:] = O.ravel(); img.pack(); arm.data.pose_position = "POSE"
+    return rep
+
+
+def smooth_verts(obj, weights, it=6, fac=0.5):
+    """Weighted Laplacian relaxation of mesh vertices (rest pose). weights: {vertex_index: 0..1}.
+    Coincident vertices (UV-seam / shard duplicates) are welded into one group and move together, so no cracks open."""
+    me = obj.data; n = len(me.vertices); co = np.empty(n * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+    _, gid = np.unique(np.round(co * 2e4).astype(np.int64), axis=0, return_inverse=True); gid = gid.ravel()
+    gw = {}
+    for v, w in weights.items(): gw[gid[v]] = max(gw.get(gid[v], 0.0), w)
+    adj = {}
+    for e in me.edges:
+        a, b = gid[e.vertices[0]], gid[e.vertices[1]]
+        if a == b: continue
+        if a in gw: adj.setdefault(a, set()).add(b)
+        if b in gw: adj.setdefault(b, set()).add(a)
+    gpos = np.zeros((gid.max() + 1, 3)); gpos[gid] = co
+    adjl = {g: np.array(sorted(x)) for g, x in adj.items()}
+    for _ in range(it):
+        new = gpos.copy()
+        for g, nb in adjl.items():
+            new[g] = gpos[g] + (gpos[nb].mean(0) - gpos[g]) * fac * gw[g]
+        gpos = new
+    aff = np.isin(gid, np.array(list(adjl)))
+    co[aff] = gpos[gid[aff]]
+    me.vertices.foreach_set("co", co.ravel()); me.update()
+    return int(aff.sum())
+
+
+def smooth_regions(obj, regions):
+    """Geometry smoothing in world-space balls (feather flaps etc.).
+    region: {"c":[x,y,z], "r":.., "iter":6, "fac":0.5, "excl":[[x0,y0,z0],[x1,y1,z1]] (optional box kept untouched)}"""
+    me = obj.data; mw = obj.matrix_world; rep = []
+    for rg in regions:
+        c = np.array(rg["c"]); r = rg["r"]; w = {}
+        for v in me.vertices:
+            p = np.array(mw @ v.co); d = np.linalg.norm(p - c)
+            if d >= r: continue
+            if rg.get("excl") and all(rg["excl"][0][i] <= p[i] <= rg["excl"][1][i] for i in range(3)): continue
+            t = 1 - d / r; w[v.index] = t * t * (3 - 2 * t)
+        rep.append(smooth_verts(obj, w, rg.get("iter", 6), rg.get("fac", 0.5)) if w else 0)
+    return rep
+

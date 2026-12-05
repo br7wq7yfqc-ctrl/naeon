@@ -208,6 +208,9 @@ if HCFG.get("lean_fix"):
     for t in (arm.animation_data.nla_tracks if arm.animation_data else []): t.mute = True
     info["lean_fix"] = hero_anim_fix.lean_fix(arm, HCFG["lean_fix"])
     if arm.animation_data: arm.animation_data.action = None
+if HCFG.get("smooth_regions"):   # geometry relax before eyes are built (e.g. avian face feather flaps)
+    import hero_decal
+    info["smooth_regions"] = hero_decal.smooth_regions(obj, HCFG["smooth_regions"])
 protect = set()
 eye_objs = []
 if HCFG.get("eyes"):
@@ -244,6 +247,15 @@ if HCFG.get("matte"):   # plastic-looking fur: raise roughness on non-metal texe
 if HCFG.get("decal_erase"):
     import hero_decal
     info["decal_erase"] = hero_decal.erase(obj, arm, HCFG["decal_erase"])
+if HCFG.get("rough_regions"):
+    import hero_decal
+    info["rough_regions"] = hero_decal.rough_regions(obj, arm, HCFG["rough_regions"])
+if HCFG.get("spec_level") is not None:   # KHR_materials_specular on the Tripo material only (eyes keep their highlight)
+    for _m in bpy.data.materials:
+        if _m.use_nodes and _m.name.startswith("tripo_material"):
+            for _n in _m.node_tree.nodes:
+                if _n.type == "BSDF_PRINCIPLED" and "Specular IOR Level" in _n.inputs: _n.inputs["Specular IOR Level"].default_value = HCFG["spec_level"]
+    info["spec_level"] = HCFG["spec_level"]
 if HCFG.get("fur_matte") or HCFG.get("tone_erase"):
     import hero_decal
     if HCFG.get("fur_matte"): info["fur_matte"] = hero_decal.fur_matte(obj, HCFG["fur_matte"], arm)
