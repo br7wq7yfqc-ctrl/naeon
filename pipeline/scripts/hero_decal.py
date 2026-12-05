@@ -110,35 +110,108 @@ def _inpaint_patch(obj, ic, prot):
         c = np.array(mw @ p.center); d = np.linalg.norm(c - cen)
         if d > ic.get("red_reach", 2.0) * R or c[0] > cen[0] + depth: continue
         px = _face_px(p, uvl, W, H)
-        if px is not None: items.append((px, d <= R))
+        if px is not None and len(px[0]): items.append((px, d <= R))
     groups = []   # [bbox, [items]] merged on padded bbox overlap
     for px, inner in items:
-        bb = [px[0].min() - 24, px[0].max() + 24, px[1].min() - 24, px[1].max() + 24]; mine = [(px, inner)]
+        bb = [px[0].min() - 48, px[0].max() + 48, px[1].min() - 48, px[1].max() + 48]; mine = [(px, inner)]
         for g in list(groups):
             if bb[0] <= g[0][1] and bb[1] >= g[0][0] and bb[2] <= g[0][3] and bb[3] >= g[0][2]:
                 mine += g[1]; groups.remove(g); bb = [min(bb[0], g[0][0]), max(bb[1], g[0][1]), min(bb[2], g[0][2]), max(bb[3], g[0][3])]
         groups.append([bb, mine])
     rng = np.random.default_rng(7); out = {"groups": len(groups), "texels": 0, "red_left": 0}
+    gfill = None
+    if ic.get("flat_fill", True):   # one plate colour for every island: median of the clean plate texels around the patch
+        ring_px = []
+        for bb, its in groups:
+            y0, y1, x0, x1 = max(0, bb[0]), min(H, bb[1] + 1), max(0, bb[2]), min(W, bb[3] + 1)
+            m = np.zeros((y1 - y0, x1 - x0), bool)
+            for px, inner in its:
+                if inner: m[px[0] - y0, px[1] - x0] = True
+            r_ = _dil(m, 10) & ~_dil(m, 3) & ~prot[y0:y1, x0:x1] & ~redl[y0:y1, x0:x1]
+            ring_px.append(Cc[y0:y1, x0:x1, :3][r_])
+        ring_px = np.concatenate(ring_px) if ring_px else np.zeros((0, 3))
+        if len(ring_px):
+            lum = ring_px @ np.array([.299, .587, .114]); sel = (lum > np.percentile(lum, 20)) & (lum < np.percentile(lum, 80))
+            gfill = np.median(ring_px[sel], 0); out["fill"] = [round(float(x), 3) for x in gfill]
     for bb, its in groups:
         y0, y1, x0, x1 = max(0, bb[0]), min(H, bb[1] + 1), max(0, bb[2]), min(W, bb[3] + 1)
         m = np.zeros((y1 - y0, x1 - x0), bool); m2 = np.zeros_like(m)
         for px, inner in its:
             (m if inner else m2)[px[0] - y0, px[1] - x0] = True
         pr = prot[y0:y1, x0:x1]
-        m = _dil(m, ic.get("dilate", 3)) & ~pr
+        out["prot_inner"] = out.get("prot_inner", 0) + int((m & pr).sum())
+        m = _dil(m, ic.get("dilate", 3)) & (~pr if ic.get("use_prot", False) else True)   # kept X is >0.1 m away: prot is only for the red halo ring
         m |= _dil(m2 & redl[y0:y1, x0:x1], 2) & m2 & ~pr
+        rr = redl[y0:y1, x0:x1] & ~pr   # red strokes bleed into the island gutter beyond the face texels: take every red texel within reach of the patch
+        m |= _dil(_dil(m, ic.get("red_gutter", 30)) & rr, 3) & ~pr
         if not m.any(): continue
         ring = _dil(m, 8) & ~m & ~pr
         cc = Cc[y0:y1, x0:x1, :3]; ring &= ~((cc[..., 0] > 1.08 * cc[..., 1]) & (cc[..., 0] > 0.1))
         if not ring.any(): continue
+        heal = None
+        if ic.get("heal"):   # keep plate grain/gradient: replace only the outline/red texels (outliers vs a normalised-convolution baseline)
+            cov = np.zeros_like(m)
+            for px, inner in its: cov[px[0] - y0, px[1] - x0] = True
+            ccol = Cc[y0:y1, x0:x1, :3]; isr = (ccol[..., 0] > 1.08 * ccol[..., 1]) & (ccol[..., 0] > 0.1)
+            valid = (cov | ring) & ~_dil(isr, 3) & ~pr
+            def nconv(arr, v, k, passes=4):
+                num = arr * v[..., None]; den = v.astype(np.float32)
+                for _ in range(passes):
+                    # separable box blur via cumulative sums
+                    for ax in (0, 1):
+                        cs = np.cumsum(np.pad(num, [(k, k) if i == ax else (0, 0) for i in range(num.ndim)], mode="edge"), axis=ax); 
+                        num = (np.take(cs, np.arange(k, k + num.shape[ax]) + k // 2, axis=ax) - np.take(cs, np.arange(k, k + num.shape[ax]) - k // 2 - 1, axis=ax)) / k
+                        cd = np.cumsum(np.pad(den, [(k, k) if i == ax else (0, 0) for i in range(den.ndim)], mode="edge"), axis=ax)
+                        den = (np.take(cd, np.arange(k, k + den.shape[ax]) + k // 2, axis=ax) - np.take(cd, np.arange(k, k + den.shape[ax]) - k // 2 - 1, axis=ax)) / k
+                return num / np.maximum(den, 1e-4)[..., None]
+            base = nconv(ccol.astype(np.float32), valid.astype(np.float32), ic.get("heal_k", 15))
+            lum = ccol @ np.array([.299, .587, .114]); dev = np.abs(lum - base @ np.array([.299, .587, .114]))
+            thr = max(ic.get("heal_thr", 0.045), 3 * float(np.median(dev[ring])))
+            out0 = (dev > thr) | isr
+            valid2 = valid & ~_dil(out0, 2)
+            base = nconv(ccol.astype(np.float32), valid2.astype(np.float32), ic.get("heal_k", 15))
+            mo = _dil(out0 & m, ic.get("heal_dilate", 3)) & m
+            heal = (mo, base)
+            out["heal_texels"] = out.get("heal_texels", 0) + int(mo.sum())
+        donor = None
+        if ic.get("clone", True):   # clone Color+Normal+ORM from a clean spot of the same island (keeps plate grain/dirt); flat fill when none fits
+            cov = np.zeros_like(m)
+            for px, inner in its: cov[px[0] - y0, px[1] - x0] = True
+            bad = _dil(m, 8) | _dil(redl[y0:y1, x0:x1], 3) | pr
+            clean = cov & ~bad; idx = np.nonzero(m); best = None
+            cands = sorted(((dy, dx) for dy in range(-260, 261, 10) for dx in range(-260, 261, 10) if max(abs(dy), abs(dx)) >= 30), key=lambda t: t[0] ** 2 + t[1] ** 2)
+            tried = 0
+            for dy, dx in cands:
+                sy, sx = idx[0] + dy, idx[1] + dx
+                if sy.min() < 0 or sx.min() < 0 or sy.max() >= clean.shape[0] or sx.max() >= clean.shape[1]: continue
+                if clean[sy, sx].mean() < 0.985: continue
+                sd = float(Cc[y0:y1, x0:x1, :3][sy, sx].std()); tried += 1
+                if best is None or sd < best[0]: best = (sd, dy, dx)
+                if tried >= 6: break
+            if best: donor = (idx[0] + best[1], idx[1] + best[2]); out["cloned"] = out.get("cloned", 0) + 1
         al = m.astype(np.float32)
         for _ in range(ic.get("feather", 4)): al = (al + np.roll(al, 1, 0) + np.roll(al, -1, 0) + np.roll(al, 1, 1) + np.roll(al, -1, 1)) / 5
         al = (al * m)[..., None]
         for k in ("color", "normal", "orm"):
             old_ = A[k][y0:y1, x0:x1, :3]; a = old_.copy()
+            if heal is not None:
+                mo, base = heal
+                al2 = mo.astype(np.float32)
+                for _ in range(2): al2 = (al2 + np.roll(al2, 1, 0) + np.roll(al2, -1, 0) + np.roll(al2, 1, 1) + np.roll(al2, -1, 1)) / 5
+                al2 = np.maximum(al2, mo)[..., None] * m[..., None]
+                if k == "color":
+                    lum_ = old_ @ np.array([.299, .587, .114]); blur_ = lum_.copy()
+                    for _ in range(3): blur_ = (blur_ + np.roll(blur_, 1, 0) + np.roll(blur_, -1, 0) + np.roll(blur_, 1, 1) + np.roll(blur_, -1, 1)) / 5
+                    hp_ = (lum_ - blur_)[ring & ~mo]; a = base + (rng.choice(hp_, size=old_.shape[:2]) * 0.6)[..., None]
+                elif k == "normal": a = np.broadcast_to(np.array([0.5, 0.5, 1.0], np.float32), old_.shape).copy()
+                else: continue
+                A[k][y0:y1, x0:x1, :3] = old_ * (1 - al2) + a * al2; continue
+            if donor is not None:
+                a[m] = old_[donor]; A[k][y0:y1, x0:x1, :3] = old_ * (1 - al) + a * al; continue
             if k == "color":
-                a[m] = a[ring].mean(0)
-                for _ in range(400): nb = (np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 4; a[m] = nb[m]
+                a[m] = gfill if gfill is not None else a[ring].mean(0)
+                if gfill is None:
+                    for _ in range(400): nb = (np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 4; a[m] = nb[m]
                 lum = old_ @ np.array([.299, .587, .114]); blur = lum.copy()
                 for _ in range(3): blur = (blur + np.roll(blur, 1, 0) + np.roll(blur, -1, 0) + np.roll(blur, 1, 1) + np.roll(blur, -1, 1)) / 5
                 hp = (lum - blur)[ring]; a[m] += (rng.choice(hp, size=int(m.sum())) * 0.6 * ic.get("grain", 1.0))[:, None]
