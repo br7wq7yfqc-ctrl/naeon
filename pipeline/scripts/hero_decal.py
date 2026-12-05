@@ -41,12 +41,16 @@ def erase(obj, arm, dc):
     groove = None
     if dc.get("smooth"):   # engraved outline of the erased copy is geometry: relax the mesh around the erased faces
         ec = np.array([np.array(mw @ me.polygons[i].center) for i in erase_ids]); cen = ec.mean(0)
-        rad = float(np.linalg.norm(ec - cen, axis=1).max()) + dc["smooth"].get("margin", 0.02)
+        sm = dc["smooth"]
+        rad = float(sm.get("radius", np.linalg.norm(ec - cen, axis=1).max() + sm.get("margin", 0.02))); core = float(sm.get("core", 0.0))
+        if "centre" in sm: cen = np.array(sm["centre"])
         wts = {}
         for v in me.vertices:
             d = float(np.linalg.norm(np.array(mw @ v.co) - cen))
-            if d < rad: t = 1 - d / rad; wts[v.index] = min(1.0, 1.6 * t)
-        groove = {"centre": [round(float(x), 3) for x in cen], "radius": round(rad, 3), "verts": smooth_verts(obj, wts, dc["smooth"].get("iter", 10), dc["smooth"].get("fac", 0.5))}
+            if d < rad:
+                if core: t = min(1.0, (rad - d) / max(rad - core, 1e-6)); wts[v.index] = t * t * (3 - 2 * t)
+                else: wts[v.index] = min(1.0, 1.6 * (1 - d / rad))
+        groove = {"centre": [round(float(x), 3) for x in cen], "radius": round(rad, 3), "verts": smooth_verts(obj, wts, sm.get("iter", 10), sm.get("fac", 0.5), sm.get("taubin", False), sm.get("normal_only", False), renormal=sm.get("renormal", True))}
     # dilate to neighbouring faces in the box (the X strokes bleed over face borders)
     ev = {v for i in erase_ids for v in me.polygons[i].vertices}
     keep_ids = set(red) - set(erase_ids)
@@ -87,8 +91,63 @@ def erase(obj, arm, dc):
             else:
                 rg = binary_ring(Mall); A[Mall, 0] = np.median(A[rg, 0]) if rg.any() else 1.0
             im2.pixels[:] = A.ravel(); im2.pack(); flat.append(im2.name)
+    inpaint_info = None
+    if dc.get("inpaint"):   # the baked outline of the erased copy is neutral grey/white AO: inpaint every texel of the patch (diffusion + matched grain)
+        inpaint_info = _inpaint_patch(obj, dc["inpaint"], prot)
     arm.data.pose_position = "POSE"
-    return {"red_faces": len(red), "erased_faces": len(faces), "kept_faces": len(keep_ids), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill], "flattened": flat, "groove": groove}
+    return {"red_faces": len(red), "erased_faces": len(faces), "kept_faces": len(keep_ids), "texels": n, "groups_y": [round(float(c0), 3), round(float(c1), 3)], "fill": [round(float(x), 3) for x in fill], "flattened": flat, "groove": groove, "inpaint": inpaint_info}
+
+
+def _inpaint_patch(obj, ic, prot):
+    """Colour: Laplace diffusion from the ring + grain sampled from the ring; Normal: flat; ORM: ring medians.
+    Faces within ic.radius of ic.centre (world, rest pose); processed per UV island group (the plate can sit in several islands)."""
+    me = obj.data; uvl = me.uv_layers.active.data; mw = obj.matrix_world; cen = np.array(ic["centre"]); R = ic["radius"]; depth = ic.get("depth", 0.06)
+    imgs = {k: next(i for i in bpy.data.images if i.name.lower().startswith(k) and i.size[0] >= 2048) for k in ("color", "normal", "orm")}
+    W, H = imgs["color"].size; A = {k: np.array(im.pixels[:], np.float32).reshape(H, W, 4) for k, im in imgs.items()}
+    Cc = A["color"]; redl = (Cc[..., 0] > 1.1 * Cc[..., 1]) & (Cc[..., 0] > 1.1 * Cc[..., 2]) & (Cc[..., 0] > 0.1)
+    items = []   # (px, inner)
+    for p in me.polygons:
+        c = np.array(mw @ p.center); d = np.linalg.norm(c - cen)
+        if d > ic.get("red_reach", 2.0) * R or c[0] > cen[0] + depth: continue
+        px = _face_px(p, uvl, W, H)
+        if px is not None: items.append((px, d <= R))
+    groups = []   # [bbox, [items]] merged on padded bbox overlap
+    for px, inner in items:
+        bb = [px[0].min() - 24, px[0].max() + 24, px[1].min() - 24, px[1].max() + 24]; mine = [(px, inner)]
+        for g in list(groups):
+            if bb[0] <= g[0][1] and bb[1] >= g[0][0] and bb[2] <= g[0][3] and bb[3] >= g[0][2]:
+                mine += g[1]; groups.remove(g); bb = [min(bb[0], g[0][0]), max(bb[1], g[0][1]), min(bb[2], g[0][2]), max(bb[3], g[0][3])]
+        groups.append([bb, mine])
+    rng = np.random.default_rng(7); out = {"groups": len(groups), "texels": 0, "red_left": 0}
+    for bb, its in groups:
+        y0, y1, x0, x1 = max(0, bb[0]), min(H, bb[1] + 1), max(0, bb[2]), min(W, bb[3] + 1)
+        m = np.zeros((y1 - y0, x1 - x0), bool); m2 = np.zeros_like(m)
+        for px, inner in its:
+            (m if inner else m2)[px[0] - y0, px[1] - x0] = True
+        pr = prot[y0:y1, x0:x1]
+        m = _dil(m, ic.get("dilate", 3)) & ~pr
+        m |= _dil(m2 & redl[y0:y1, x0:x1], 2) & m2 & ~pr
+        if not m.any(): continue
+        ring = _dil(m, 8) & ~m & ~pr
+        cc = Cc[y0:y1, x0:x1, :3]; ring &= ~((cc[..., 0] > 1.08 * cc[..., 1]) & (cc[..., 0] > 0.1))
+        if not ring.any(): continue
+        al = m.astype(np.float32)
+        for _ in range(ic.get("feather", 4)): al = (al + np.roll(al, 1, 0) + np.roll(al, -1, 0) + np.roll(al, 1, 1) + np.roll(al, -1, 1)) / 5
+        al = (al * m)[..., None]
+        for k in ("color", "normal", "orm"):
+            old_ = A[k][y0:y1, x0:x1, :3]; a = old_.copy()
+            if k == "color":
+                a[m] = a[ring].mean(0)
+                for _ in range(400): nb = (np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 4; a[m] = nb[m]
+                lum = old_ @ np.array([.299, .587, .114]); blur = lum.copy()
+                for _ in range(3): blur = (blur + np.roll(blur, 1, 0) + np.roll(blur, -1, 0) + np.roll(blur, 1, 1) + np.roll(blur, -1, 1)) / 5
+                hp = (lum - blur)[ring]; a[m] += (rng.choice(hp, size=int(m.sum())) * 0.6 * ic.get("grain", 1.0))[:, None]
+            elif k == "normal": a[m] = (0.5, 0.5, 1.0)
+            else: a[m] = np.median(old_[ring], 0)
+            A[k][y0:y1, x0:x1, :3] = old_ * (1 - al) + a * al
+        out["texels"] += int(m.sum()); out["red_left"] += int((redl[y0:y1, x0:x1] & m).sum())
+    for k, im in imgs.items(): im.pixels[:] = A[k].ravel(); im.pack()
+    return out
 
 
 def _face_px(p, uvl, W, H):
@@ -119,15 +178,21 @@ def fur_matte(obj, mc, arm=None):
     zmin = mc.get("z_min"); mw = obj.matrix_world
     img = next(i for i in bpy.data.images if i.name.lower().startswith("orm"))
     W, H = img.size; O = np.array(img.pixels[:], np.float32).reshape(H, W, 4); uvl = me.uv_layers.active.data
-    thr = mc.get("thr", 0.5); n = 0; nf = 0
+    thr = mc.get("thr", 0.5); n = 0; nf = 0; grow = mc.get("grow", 0)
+    M = np.zeros((H, W), bool); P = np.zeros((H, W), bool)   # M: fur texels, P: texels of every other face (never touched by the dilation)
     for p in me.polygons:
         su = mc.get("strip_u")
         in_strip = su is not None and np.mean([uvl[li].uv.x for li in p.loop_indices]) > su
-        if fv[list(p.vertices)].mean() < thr and not in_strip and not (zmin is not None and (mw @ p.center).z > zmin): continue
+        fur = not (fv[list(p.vertices)].mean() < thr and not in_strip and not (zmin is not None and (mw @ p.center).z > zmin))
         px = _face_px(p, uvl, W, H)
         if px is None: continue
-        O[px[0], px[1], 1] = np.maximum(O[px[0], px[1], 1], mc.get("rough_min", 0.8))
-        O[px[0], px[1], 2] = np.minimum(O[px[0], px[1], 2], mc.get("metal_max", 0.05)); n += len(px[0]); nf += 1
+        if not fur:
+            if grow: P[px[0], px[1]] = True
+            continue
+        M[px[0], px[1]] = True; nf += 1
+    if grow: M = _dil(M, grow) & ~P   # island borders: bilinear sampling bleeds the gutter texels (old metal bake = veins) onto the fur
+    O[..., 1] = np.where(M, np.maximum(O[..., 1], mc.get("rough_min", 0.8)), O[..., 1])
+    O[..., 2] = np.where(M, np.minimum(O[..., 2], mc.get("metal_max", 0.05)), O[..., 2]); n = int(M.sum())
     img.pixels[:] = O.ravel(); img.pack()
     if arm is not None: arm.data.pose_position = "POSE"
     return {"faces": nf, "texels": n}
@@ -194,7 +259,7 @@ def rough_regions(obj, arm, regions):
     return rep
 
 
-def smooth_verts(obj, weights, it=6, fac=0.5):
+def smooth_verts(obj, weights, it=6, fac=0.5, taubin=False, normal_only=False, mu=-0.53, renormal=False):
     """Weighted Laplacian relaxation of mesh vertices (rest pose). weights: {vertex_index: 0..1}.
     Coincident vertices (UV-seam / shard duplicates) are welded into one group and move together, so no cracks open."""
     me = obj.data; n = len(me.vertices); co = np.empty(n * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
@@ -209,14 +274,34 @@ def smooth_verts(obj, weights, it=6, fac=0.5):
         if b in gw: adj.setdefault(b, set()).add(a)
     gpos = np.zeros((gid.max() + 1, 3)); gpos[gid] = co
     adjl = {g: np.array(sorted(x)) for g, x in adj.items()}
-    for _ in range(it):
+    gn = np.zeros_like(gpos)
+    if normal_only:
+        vn = np.empty(n * 3); me.vertex_normals.foreach_get("vector", vn); vn = vn.reshape(-1, 3)
+        np.add.at(gn, gid, vn); gn /= np.maximum(np.linalg.norm(gn, axis=1, keepdims=True), 1e-9)
+    def step(gpos, f):
         new = gpos.copy()
         for g, nb in adjl.items():
-            new[g] = gpos[g] + (gpos[nb].mean(0) - gpos[g]) * fac * gw[g]
-        gpos = new
+            d = (gpos[nb].mean(0) - gpos[g]) * f * gw[g]
+            if normal_only: d = gn[g] * float(d @ gn[g])
+            new[g] = gpos[g] + d
+        return new
+    for _ in range(it):
+        gpos = step(gpos, fac)
+        if taubin: gpos = step(gpos, mu)   # Taubin lambda|mu: low-pass without shrinking the dome
     aff = np.isin(gid, np.array(list(adjl)))
     co[aff] = gpos[gid[aff]]
     me.vertices.foreach_set("co", co.ravel()); me.update()
+    if renormal and me.has_custom_normals:   # the GLB carries baked per-corner normals: re-derive them from the relaxed surface (weighted blend)
+        nl = len(me.loops); lv = np.empty(nl, np.int64); me.loops.foreach_get("vertex_index", lv)
+        npoly = len(me.polygons); ls = np.empty(npoly, np.int64); lt = np.empty(npoly, np.int64); pa = np.empty(npoly); pn = np.empty(npoly * 3)
+        me.polygons.foreach_get("loop_start", ls); me.polygons.foreach_get("loop_total", lt); me.polygons.foreach_get("area", pa); me.polygons.foreach_get("normal", pn); pn = pn.reshape(-1, 3)
+        lp = np.repeat(np.arange(npoly), lt)
+        gnrm = np.zeros((gid.max() + 1, 3)); np.add.at(gnrm, gid[lv], pn[lp] * pa[lp][:, None]); gnrm /= np.maximum(np.linalg.norm(gnrm, axis=1, keepdims=True), 1e-9)
+        cn = np.empty(nl * 3); me.corner_normals.foreach_get("vector", cn); cn = cn.reshape(-1, 3)
+        wl = np.zeros(gid.max() + 1); 
+        for g, w in gw.items(): wl[g] = min(1.0, 1.5 * w)
+        wv = wl[gid[lv]][:, None]; nn = cn * (1 - wv) + gnrm[gid[lv]] * wv; nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
+        me.normals_split_custom_set([tuple(x) for x in nn])
     return int(aff.sum())
 
 

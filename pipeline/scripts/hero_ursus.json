@@ -83,7 +83,30 @@
    0.35,
    2.0
   ],
-  "keep": "front"
+  "keep": "front",
+  "inpaint": {
+   "centre": [
+    -0.463,
+    0.098,
+    1.788
+   ],
+   "radius": 0.075,
+   "dilate": 5
+  },
+  "smooth": {
+   "centre": [
+    -0.463,
+    0.098,
+    1.788
+   ],
+   "radius": 0.13,
+   "core": 0.085,
+   "iter": 45,
+   "fac": 0.5,
+   "taubin": true,
+   "normal_only": true,
+   "renormal": true
+  }
  },
  "head_graft": {
   "head_task": "97c8ce0f-bd5f-466a-ba6a-51619440dfe6",

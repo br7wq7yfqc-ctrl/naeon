@@ -58,10 +58,11 @@
  "facing_rot_deg": -90,
  "fur_matte": {
   "rough_min": 0.95,
-  "metal_max": 0.04,
+  "metal_max": 0.0,
   "thr": 0.5,
   "z_min": 1.57,
-  "strip_u": 0.8
+  "strip_u": 0.8,
+  "grow": 14
  },
  "head_graft": {
   "head_task": "0162a29a-8fe4-4cbd-a80e-b0f0d389d9fd",

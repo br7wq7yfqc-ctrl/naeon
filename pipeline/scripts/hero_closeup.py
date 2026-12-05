@@ -9,6 +9,22 @@ for o in list(bpy.data.objects):
     if o.name.startswith("Icosphere"): bpy.data.objects.remove(o)
 for o in bpy.data.objects:
     if o.type == "ARMATURE": o.data.pose_position = "REST"
+import os
+if os.environ.get("HERO_DEBUG") == "nonormal":   # geometry only: drop the normal map
+    for m in bpy.data.materials:
+        if m.use_nodes:
+            for n in m.node_tree.nodes:
+                if n.type == "BSDF_PRINCIPLED":
+                    for l in list(n.inputs["Normal"].links): m.node_tree.links.remove(l)
+dbg = os.environ.get("HERO_DEBUG")   # "metal" | "rough": show the ORM channel as emission on the Tripo material
+if dbg in ("metal", "rough"):
+    for m in bpy.data.materials:
+        if m.use_nodes and m.name.startswith("tripo_material"):
+            nt = m.node_tree; pb = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"); sep = next(n for n in nt.nodes if n.type == "SEPARATE_COLOR")
+            ch = sep.outputs["Blue" if dbg == "metal" else "Green"]
+            comb = nt.nodes.new("ShaderNodeCombineColor"); [nt.links.new(ch, comb.inputs[i]) for i in range(3)]
+            for l in list(pb.inputs["Base Color"].links): nt.links.remove(l)
+            pb.inputs["Base Color"].default_value = (0, 0, 0, 1); nt.links.new(comb.outputs[0], pb.inputs["Emission Color"]); pb.inputs["Emission Strength"].default_value = 1.0
 sc = bpy.context.scene
 for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
     try: sc.render.engine = eng; break
