@@ -1,0 +1,163 @@
+{
+ "eyes": [
+  [
+   -0.0788,
+   2.1146
+  ],
+  [
+   0.0542,
+   2.1146
+  ]
+ ],
+ "a": 0.013,
+ "b_up": 0.0078,
+ "b_low": 0.0062,
+ "tilt_deg": 10,
+ "iris": [
+  0.3,
+  0.17,
+  0.07
+ ],
+ "rim_dark": 0.03,
+ "lean_fix": {
+  "run": {
+   "mixamorig:Spine": -10,
+   "mixamorig:Spine1": -9,
+   "mixamorig:Spine2": -8
+  }
+ },
+ "fur_mask": {
+  "bones": {
+   "Head": 1.0,
+   "Neck": 1.0
+  },
+  "metal_max": 0.15,
+  "lum_min": 0.32,
+  "eye_clear_m": 0.024
+ },
+ "a_out": 0.014,
+ "cornea_bulge": 0.22,
+ "rim_percentile": 0.7,
+ "lid_falloff_m": 0.008,
+ "nose": {
+  "radius": 0.07,
+  "lum_max": 0.36,
+  "nostril_dx": 0.016,
+  "nostril_dz": -0.007,
+  "nostril_rx": 0.008,
+  "nostril_rz": 0.0045,
+  "nostril_tilt_deg": -25,
+  "nostril_depth": 0.004,
+  "cell_m": 0.0011,
+  "rough": 0.8,
+  "normal_strength": 0.3,
+  "z_min_rel": -0.03,
+  "smooth_iter": 4,
+  "bridge_rough": 0.85
+ },
+ "eye_r_ratio": 1.0,
+ "gaze_m": 2.0,
+ "iris_deg": 50,
+ "pupil_deg": 13,
+ "iris_recess": 0.55,
+ "desat_span": 2.0,
+ "ball_clip_margin_deg": 12.0,
+ "clean_scale": 2.3,
+ "clean_iter": 12,
+ "clean_factor": 0.5,
+ "hole_max_perimeter_m": 0.04,
+ "desat_full": 2.0,
+ "neutral_span": 2.6,
+ "neutral_amt": 0.92,
+ "wet_amt": 0.0,
+ "rim_low_span": 0.18,
+ "facing_rot_deg": -90,
+ "decal_erase": {
+  "min": [
+   -0.7,
+   -0.35,
+   1.55
+  ],
+  "max": [
+   -0.25,
+   0.35,
+   2.0
+  ],
+  "keep": "front",
+  "inpaint": {
+   "centre": [
+    -0.463,
+    0.098,
+    1.788
+   ],
+   "radius": 0.07,
+   "dilate": 5,
+   "red_gutter": 30,
+   "heal": true
+  },
+  "smooth": {
+   "centre": [
+    -0.463,
+    0.098,
+    1.788
+   ],
+   "radius": 0.13,
+   "core": 0.085,
+   "iter": 45,
+   "fac": 0.5,
+   "taubin": true,
+   "normal_only": true,
+   "renormal": true
+  }
+ },
+ "head_graft": {
+  "head_task": "97c8ce0f-bd5f-466a-ba6a-51619440dfe6",
+  "z_cut": 0.8,
+  "input": "pipeline/local/tripo_v3/headregen/ursus_anim_graft.glb"
+ },
+ "tone_erase": [
+  {
+   "c": [
+    -0.015,
+    2.03
+   ],
+   "rx": 0.03,
+   "z": [
+    2.015,
+    2.047
+   ],
+   "y_max": -0.28,
+   "mode": "light",
+   "abs": 0.2,
+   "grow": 2,
+   "blend": 0.9
+  }
+ ],
+ "cover_plate": {
+  "centre": [
+   -0.463,
+   0.098,
+   1.788
+  ],
+  "size": [
+   0.1,
+   0.12
+  ],
+  "y_min": 0.038,
+  "offset": 0.003,
+  "thickness": 0.004,
+  "bevel": 0.0012,
+  "bevel_seg": 2,
+  "subdiv": 12,
+  "corner": 0.28,
+  "metal": 0.42,
+  "rough": 0.5,
+  "lod1_ratio": 0.4,
+  "name": "cover_plate",
+  "color": [
+   0.73,
+   0.74,
+   0.76
+  ]
+ }
+}

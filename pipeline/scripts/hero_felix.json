@@ -1,0 +1,76 @@
+{
+ "eyes": [
+  [
+   -0.0558,
+   1.6913
+  ],
+  [
+   0.0558,
+   1.6913
+  ]
+ ],
+ "a": 0.016,
+ "b_up": 0.0105,
+ "b_low": 0.009,
+ "tilt_deg": 14,
+ "iris": [
+  0.62,
+  0.64,
+  0.26
+ ],
+ "rim_dark": 0.03,
+ "lean_fix": {
+  "run": {
+   "mixamorig:Spine": -10,
+   "mixamorig:Spine1": -9,
+   "mixamorig:Spine2": -8
+  }
+ },
+ "fur_mask": {
+  "bones": {
+   "Head": 1.0,
+   "Neck": 1.0
+  },
+  "metal_max": 0.15,
+  "lum_min": 0.08,
+  "eye_clear_m": 0.024
+ },
+ "a_out": 0.0175,
+ "cornea_bulge": 0.22,
+ "rim_percentile": 0.7,
+ "lid_falloff_m": 0.008,
+ "eye_r_ratio": 1.0,
+ "gaze_m": 2.0,
+ "iris_deg": 50,
+ "pupil_deg": 13,
+ "iris_recess": 0.55,
+ "desat_span": 2.0,
+ "ball_clip_margin_deg": 12.0,
+ "clean_scale": 2.3,
+ "clean_iter": 12,
+ "clean_factor": 0.5,
+ "hole_max_perimeter_m": 0.04,
+ "desat_full": 2.0,
+ "neutral_span": 1.6,
+ "neutral_amt": 0.92,
+ "wet_amt": 0.0,
+ "rim_low_span": 0.3,
+ "facing_rot_deg": -90,
+ "fur_matte": {
+  "rough_min": 0.95,
+  "metal_max": 0.0,
+  "thr": 0.5,
+  "z_min": 1.57,
+  "strip_u": 0.8,
+  "grow": 14
+ },
+ "head_graft": {
+  "head_task": "0162a29a-8fe4-4cbd-a80e-b0f0d389d9fd",
+  "z_cut": 0.84,
+  "yaws": [
+   0.0
+  ],
+  "input": "pipeline/local/tripo_v3/headregen/felix_anim_graft.glb"
+ },
+ "spec_level": 0.0
+}
