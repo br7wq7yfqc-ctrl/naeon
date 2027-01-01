@@ -13,7 +13,12 @@
 | Windows SDK | 10.0.22621 или новее |
 | Git | Любая свежая версия |
 
-Epic рекомендует 32 ГБ памяти и видеокарту с 8 ГБ. Под движок и проект держите около 100 ГБ на SSD, это оценка с запасом. У мобильной RTX 3060 всего 6 ГБ видеопамяти, проверка ниже покажет, какая стоит в ZBOX.
+Epic рекомендует 32 ГБ памяти и видеокарту с 8 ГБ. В ZBOX 64 ГБ и RTX 3060 с 12 ГБ, этого хватает.
+
+Место на дисках ZBOX:
+
+- **E:** — движок, его кэш и проект. Нужно около 100 ГБ, это оценка с запасом.
+- **C:** — Visual Studio с Windows SDK. Нужно до 20 ГБ: около 15 ГБ сами программы и до 5 ГБ кэш установщика. Посчитано по каталогу пакетов Microsoft для версии 18.13.
 
 ## Порядок работы
 
@@ -23,8 +28,8 @@ Epic рекомендует 32 ГБ памяти и видеокарту с 8 Г
 
 ```powershell
 winget install -e --id Git.Git        # если Git ещё не стоит; после установки открыть новое окно
-git clone https://github.com/br7wq7yfqc-ctrl/naeon.git D:\naeon-ue5
-cd D:\naeon-ue5\unreal\Scripts
+git clone https://github.com/br7wq7yfqc-ctrl/naeon.git E:\naeon-ue5
+cd E:\naeon-ue5\unreal\Scripts
 ```
 
 **2. Проверить ПК.** Команда ничего не меняет и показывает, чего не хватает.
@@ -33,7 +38,7 @@ cd D:\naeon-ue5\unreal\Scripts
 powershell -ExecutionPolicy Bypass -File .\Naeon.ps1
 ```
 
-**3. Поставить недостающее.** PowerShell нужно открыть от имени администратора. Скрипт поставит Git, Visual Studio с нужными компонентами и Epic Games Launcher; то, что уже есть, он не трогает, а в найденную Visual Studio только добавляет компоненты.
+**3. Поставить недостающее.** PowerShell нужно открыть от имени администратора. Скрипт поставит Git, Visual Studio с нужными компонентами и Epic Games Launcher; то, что уже есть, он не трогает, а в найденную Visual Studio только добавляет компоненты. Лицензии этих программ он принимает от вашего имени. Visual Studio Community бесплатна для частного разработчика, в том числе для игры на продажу.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Naeon.ps1 Install
@@ -42,8 +47,16 @@ powershell -ExecutionPolicy Bypass -File .\Naeon.ps1 Install
 **4. Поставить движок.** Это делается руками, потому что нужен вход в учётную запись Epic и согласие с лицензией.
 
 1. Открыть Epic Games Launcher и войти.
-2. Unreal Engine → Library → «+» рядом с ENGINE VERSIONS → 5.9 → Install.
-3. В Options отметить **Engine Source**. Android, iOS и другие платформы не нужны.
+2. Unreal Engine → Library → «+» рядом с ENGINE VERSIONS → 5.9 → Install, прочитать и принять лицензию.
+3. В окне Choose install location нажать Browse и выбрать папку на E:.
+4. Там же открыть Options и отметить **Engine Source**. Android, iOS и другие платформы не нужны. Окно покажет, сколько места займёт движок.
+5. Нажать Install и дождаться конца установки.
+
+Кэш движка по умолчанию растёт на C:. До первого запуска перенесите его на E:, затем откройте новое окно PowerShell и перезапустите Epic Games Launcher:
+
+```powershell
+setx UE-LocalDataCachePath E:\UE-DDC
+```
 
 **5. Собрать и проверить.** Первый запуск долгий: движок готовит шейдеры.
 
