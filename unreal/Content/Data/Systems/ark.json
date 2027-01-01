@@ -1,0 +1,50 @@
+{
+	"id": "ARK",
+	"star": {"id": "Aex", "radius_km": 40000, "temperature_k": 5600},
+	"bodies": [
+		{
+			"id": "Nex-Prime", "owner": "Cybernex",
+			"orbit_km": 7600000, "angle_deg": 24, "inclination_deg": 0,
+			"radius_km": 630, "gravity_ms2": 9.0,
+			"atmosphere_km": 60, "dense_atmosphere_km": 8,
+			"terrain": {"seed": 24117, "relief_m": 6000, "detail_m": 6}
+		},
+		{
+			"id": "ROT-Hive", "owner": "gROT",
+			"orbit_km": 14800000, "angle_deg": 158, "inclination_deg": 6.5,
+			"radius_km": 495, "gravity_ms2": 8.4,
+			"atmosphere_km": 48, "dense_atmosphere_km": 6.5,
+			"terrain": {"seed": 50861, "relief_m": 7500, "detail_m": 9}
+		},
+		{
+			"id": "Shard-Moon", "owner": "Neutral",
+			"orbit_km": 23600000, "angle_deg": 268, "inclination_deg": -9,
+			"radius_km": 189, "gravity_ms2": 2.2,
+			"atmosphere_km": 8, "dense_atmosphere_km": 0,
+			"terrain": {"seed": 7703, "relief_m": 4000, "detail_m": 5}
+		}
+	],
+	"gates": [
+		{"to": "ROT-Prime", "state": "open", "orbit_km": 27200000, "angle_deg": 312, "inclination_deg": 3},
+		{"to": "Helios Reach", "state": "open", "orbit_km": 27200000, "angle_deg": 84, "inclination_deg": -4},
+		{"to": "Echo Ruins", "state": "dormant", "orbit_km": 30400000, "angle_deg": 200, "inclination_deg": 11}
+	],
+	"locations": [
+		{
+			"id": "Pad_North", "body": "Nex-Prime",
+			"lat_deg": 27.94468, "lon_deg": 204.81569, "heading_deg": 220,
+			"flat_radius_m": 110, "blend_radius_m": 180, "load_radius_m": 1500, "unload_radius_m": 1750
+		},
+		{
+			"id": "Pad_Approach", "body": "Nex-Prime",
+			"lat_deg": 27.90148, "lon_deg": 204.77468, "heading_deg": 180,
+			"flat_radius_m": 110, "blend_radius_m": 180, "load_radius_m": 1500, "unload_radius_m": 1750
+		},
+		{
+			"id": "Pad_Flank", "body": "Nex-Prime",
+			"lat_deg": 27.77915, "lon_deg": 204.77468, "heading_deg": 0,
+			"flat_radius_m": 110, "blend_radius_m": 180, "load_radius_m": 1500, "unload_radius_m": 1750
+		}
+	],
+	"spawn": {"gate": "Helios Reach", "destination": "Pad_North"}
+}
