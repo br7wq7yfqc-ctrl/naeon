@@ -16,6 +16,11 @@ inline constexpr double GateSpoolS = 2.0;
 // Arrival sits outside the ring, so the ship does not fall straight back through.
 inline constexpr double GateArrivalOffsetM = 2000.0;
 
+// docs/ue5/ARCHITECTURE.md: the swap is covered by a three second tunnel. Working value until a drive model exists.
+inline constexpr double JumpTunnelS = 3.0;
+// Arrival sits outside the star mass lock. 1.6 times the lock radius is a working value.
+inline constexpr double JumpArrivalLockShare = 1.6;
+
 // What a ship or a walker needs to know about the place it is in.
 struct Surroundings
 {
@@ -62,6 +67,8 @@ public:
 	// Gate whose ring contains the point, -1 outside every ring.
 	int GateAt(const Vec3& Position) const;
 	Vec3 GateArrival(int Gate) const;
+	// Near the star, outside its mass lock, so a jump never drops the ship into a body.
+	Vec3 JumpArrival() const;
 	Vec3 SpawnPosition() const;
 	Surroundings Survey(const Vec3& Position) const;
 

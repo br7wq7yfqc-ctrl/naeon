@@ -28,6 +28,7 @@ UStaticMeshComponent* UNaeonGraybox::AddPart(ENaeonShape Shape, const FVector& C
 	Part->SetupAttachment(this);
 	Part->SetRelativeTransform(FTransform(Rotation, CenterM * 100.0, SizeM));
 	Part->RegisterComponent();
+	Part->PrecachePSOs();
 	return Part;
 }
 

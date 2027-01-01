@@ -31,6 +31,12 @@ public:
 	double GetGateSpoolS() const { return SpoolLeftS; }
 	const FString& GetGateTarget() const { return GateTarget; }
 
+	// Seconds left of the jump tunnel, 0 when the ship is not jumping.
+	double GetJumpLeftS() const { return JumpLeftS; }
+	const FString& GetJumpTarget() const { return JumpTarget; }
+	// Server only. Starts the tunnel, or returns the refusal.
+	Naeon::Refusal StartJump(const FString& ToSystem);
+
 	virtual void Tick(float DeltaS) override;
 	virtual FVector GetVelocity() const override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Component) override;
@@ -44,6 +50,8 @@ private:
 	void MoveHull(const ANaeonPlayerController& Pilot);
 	void WatchGate(ANaeonPlayerController& Pilot, float DeltaS);
 	void CrossGate(ANaeonPlayerController& Pilot, int32 Gate);
+	void WatchJump(ANaeonPlayerController& Pilot, float DeltaS);
+	void FinishJump(ANaeonPlayerController& Pilot);
 	void Pose(const Naeon::Vec3& Up, float DeltaS);
 
 	bool IsLevel() const { return Flight.Tier == Naeon::TravelTier::Hover; }
@@ -74,4 +82,7 @@ private:
 	double SpoolLeftS = 0.0;
 	int32 RefusedGate = INDEX_NONE;
 	FString GateTarget;
+
+	double JumpLeftS = 0.0;
+	FString JumpTarget;
 };

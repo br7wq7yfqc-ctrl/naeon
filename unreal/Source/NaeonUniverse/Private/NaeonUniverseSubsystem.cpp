@@ -3,6 +3,7 @@
 #include "NaeonGate.h"
 #include "NaeonLocation.h"
 #include "NaeonPlanet.h"
+#include "NaeonPrecache.h"
 #include "NaeonSky.h"
 #include "NaeonUniverseLog.h"
 
@@ -60,6 +61,7 @@ void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
 	if (World.GetNetMode() != NM_DedicatedServer)
 	{
 		Sky = World.SpawnActor<ANaeonSky>();
+		World.SpawnActor<ANaeonPrecache>();
 	}
 }
 
@@ -112,7 +114,13 @@ void UNaeonUniverseSubsystem::ClearSystem()
 	Streamer = Naeon::LocationStreamer();
 }
 
-bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id)
+bool UNaeonUniverseSubsystem::HasSystemFile(const FString& Id) const
+{
+	const FString File = FPaths::ProjectContentDir() / TEXT("Data/Systems") / Id.ToLower().Replace(TEXT(" "), TEXT("-")) + TEXT(".json");
+	return FPaths::FileExists(File);
+}
+
+bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGate)
 {
 	if (!IsLoaded() || !GetWorld() || !GetWorld()->HasBegunPlay())
 	{
@@ -130,7 +138,7 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id)
 	const FString Leaving = UTF8_TO_TCHAR(System->Def().Id.c_str());
 	Naeon::StarSystem Next(Def);
 	const FString Back = UTF8_TO_TCHAR(System->Def().Id.c_str());
-	if (Next.FindGate(std::string(TCHAR_TO_UTF8(*Back))) < 0)
+	if (bNeedReturnGate && Next.FindGate(std::string(TCHAR_TO_UTF8(*Back))) < 0)
 	{
 		UE_LOG(LogNaeonUniverse, Error, TEXT("%s has no gate back to %s"), *Id, *Leaving);
 		return false;

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "NaeonFrameWatch.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -45,7 +46,7 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		WorstFrameS = FMath::Max(WorstFrameS, FApp::GetDeltaTime());
+		Watch.Note();
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		if (SystemId() != LastSystem)
@@ -190,10 +191,8 @@ private:
 	void FinishPhase(const TCHAR* Name)
 	{
 		const double TookS = LastTime - PhaseStart;
-		Test.AddInfo(FString::Printf(TEXT("%s: %.0f s, %.1f frames per second, worst frame %.0f ms"), Name, TookS, Frames / TookS, 1000.0 * WorstFrameS));
-		Test.TestTrue(TEXT("No freezes"), WorstFrameS < 1.0);
+		Watch.Finish(Test, Name, TookS, Frames);
 		PhaseStart = LastTime;
-		WorstFrameS = 0.0;
 		Frames = 0;
 	}
 
@@ -203,7 +202,7 @@ private:
 	const double StartedAt = FPlatformTime::Seconds();
 	double LastTime = 0.0;
 	double PhaseStart = 0.0;
-	double WorstFrameS = 0.0;
+	FNaeonFrameWatch Watch;
 	int32 Frames = 0;
 	int32 Phase = 0;
 	Naeon::Vec3 LastPosition;

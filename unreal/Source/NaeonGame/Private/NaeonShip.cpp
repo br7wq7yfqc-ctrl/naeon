@@ -1,5 +1,6 @@
 #include "NaeonShip.h"
 
+#include "NaeonCore/Catalog.h"
 #include "NaeonCore/Frames.h"
 #include "NaeonGraybox.h"
 #include "NaeonInput.h"
@@ -85,6 +86,11 @@ void ANaeonShip::Tick(float DeltaS)
 	ANaeonPlayerController* Pilot = GetController<ANaeonPlayerController>();
 	if (!Pilot)
 	{
+		return;
+	}
+	if (JumpLeftS > 0.0)
+	{
+		WatchJump(*Pilot, DeltaS);
 		return;
 	}
 	const Naeon::StarSystem& System = Pilot->GetUniverse().GetSystem();
@@ -253,6 +259,67 @@ void ANaeonShip::CrossGate(ANaeonPlayerController& Pilot, int32 Gate)
 	SetActorLocation(Universe.ToWorld(Flight.Position), false, nullptr, ETeleportType::TeleportPhysics);
 	bLeftGate = true;
 	RefusedGate = INDEX_NONE;
+	Pilot.SetDestination(Arrived.FindLocation(Arrived.Def().Spawn.Destination));
+	bAutopilot = false;
+}
+
+Naeon::Refusal ANaeonShip::StartJump(const FString& ToSystem)
+{
+	ANaeonPlayerController* Pilot = GetController<ANaeonPlayerController>();
+	if (!Pilot)
+	{
+		return {Naeon::RefusalCode::JumpNeedsShip, 0.0, 0.0};
+	}
+	if (JumpLeftS > 0.0)
+	{
+		return {};
+	}
+	UNaeonUniverseSubsystem& Universe = Pilot->GetUniverse();
+	const FString Here = UTF8_TO_TCHAR(Universe.GetSystem().Def().Id.c_str());
+	if (!Naeon::IsKnownSystem(TCHAR_TO_UTF8(*ToSystem)) || ToSystem.Equals(Here, ESearchCase::CaseSensitive) || !Universe.HasSystemFile(ToSystem))
+	{
+		return {Naeon::RefusalCode::JumpNoSystem, 0.0, 0.0};
+	}
+	if (const Naeon::Refusal Refusal = Naeon::CheckJump(Universe.GetSystem().Survey(Flight.Position)))
+	{
+		return Refusal;
+	}
+	JumpTarget = ToSystem;
+	JumpLeftS = Naeon::JumpTunnelS;
+	bAutopilot = false;
+	SpoolLeftS = 0.0;
+	GateTarget.Reset();
+	return {};
+}
+
+void ANaeonShip::WatchJump(ANaeonPlayerController& Pilot, float DeltaS)
+{
+	JumpLeftS -= DeltaS;
+	if (JumpLeftS <= 0.0)
+	{
+		FinishJump(Pilot);
+	}
+}
+
+void ANaeonShip::FinishJump(ANaeonPlayerController& Pilot)
+{
+	UNaeonUniverseSubsystem& Universe = Pilot.GetUniverse();
+	const FString To = JumpTarget;
+	JumpLeftS = 0.0;
+	JumpTarget.Reset();
+	if (!Universe.EnterSystem(To, false))
+	{
+		Pilot.ShowRefusal({Naeon::RefusalCode::JumpNoSystem, 0.0, 0.0});
+		return;
+	}
+	const Naeon::StarSystem& Arrived = Universe.GetSystem();
+	Flight.Position = Arrived.JumpArrival();
+	Flight.Velocity = Naeon::Normalized(Flight.Position) * 100.0;
+	Flight.Tier = Naeon::TravelTier::Scm;
+	Flight.bLanded = false;
+	Flight.bGroundContact = false;
+	SetActorLocation(Universe.ToWorld(Flight.Position), false, nullptr, ETeleportType::TeleportPhysics);
+	bLeftGate = true;
 	Pilot.SetDestination(Arrived.FindLocation(Arrived.Def().Spawn.Destination));
 	bAutopilot = false;
 }

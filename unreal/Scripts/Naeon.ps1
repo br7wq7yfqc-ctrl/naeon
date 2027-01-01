@@ -220,7 +220,7 @@ function Invoke-SliceTest([string]$EnginePath) {
 
 	# Each test starts its own game: the gate test needs the ship at the spawn gate, and the slice ends on foot.
 	$Failed = $false
-	foreach ($Name in @('Naeon.Slice.GateToNeighbourPad', 'Naeon.Gate.ArkToHeliosAndBack')) {
+	foreach ($Name in @('Naeon.Slice.GateToNeighbourPad', 'Naeon.Gate.ArkToHeliosAndBack', 'Naeon.Jump.ArkToHeliosAndBack')) {
 		$Folder = Join-Path $Results ($Name.Split('.')[-1])
 		New-Item $Folder -ItemType Directory | Out-Null
 		$Arguments = "`"$Project`" -game -RenderOffScreen -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash -nosound " +

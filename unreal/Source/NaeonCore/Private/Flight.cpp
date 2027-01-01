@@ -259,6 +259,11 @@ Refusal CheckGate(const GateDef& Gate, double SpeedMs)
 	return SpeedMs > GateMaxSpeedMs ? Refusal{RefusalCode::GateTooFast, SpeedMs, GateMaxSpeedMs} : Refusal{};
 }
 
+Refusal CheckJump(const Surroundings& Place)
+{
+	return Place.MassLockMarginM > 0.0 ? Refusal{} : Refusal{RefusalCode::JumpMassLock, -Place.MassLockMarginM, 0.0};
+}
+
 AutopilotOrder FlyToLocation(const FlightState& State, const StarSystem& System, int Location, const FlightTuning& Tuning)
 {
 	const StarSystem::Anchor& Pad = System.Anchors()[static_cast<std::size_t>(Location)];

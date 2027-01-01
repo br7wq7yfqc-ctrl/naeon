@@ -99,4 +99,7 @@ NAEONCORE_API bool LoadSystem(std::string_view Text, SystemDef& Out, std::string
 
 NAEONCORE_API bool IsKnownSystem(std::string_view Id);
 NAEONCORE_API bool IsKnownSitePin(std::string_view Id);
+// Closed list, in the order of the galaxy map. A system without a data file is still listed.
+NAEONCORE_API int KnownSystemCount();
+NAEONCORE_API std::string_view KnownSystem(int Index);
 }

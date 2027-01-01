@@ -68,5 +68,11 @@ UNaeonInput* UNaeonInput::Create(UObject* Outer)
 	Keys.MapKey(Input->NextDestination, EKeys::Tab);
 	Input->ChangeLayer = MakeAction(Input, EInputActionValueType::Boolean);
 	Keys.MapKey(Input->ChangeLayer, EKeys::F);
+	Input->SystemMap = MakeAction(Input, EInputActionValueType::Boolean);
+	Keys.MapKey(Input->SystemMap, EKeys::M);
+	Input->GalaxyMap = MakeAction(Input, EInputActionValueType::Boolean);
+	Keys.MapKey(Input->GalaxyMap, EKeys::N);
+	Input->Jump = MakeAction(Input, EInputActionValueType::Boolean);
+	Keys.MapKey(Input->Jump, EKeys::J);
 	return Input;
 }

@@ -17,9 +17,9 @@ FLinearColor GroundColor(Naeon::Faction Owner)
 {
 	switch (Owner)
 	{
-	case Naeon::Faction::Cybernex: return FLinearColor(0.24f, 0.20f, 0.15f);
-	case Naeon::Faction::Grot: return FLinearColor(0.20f, 0.13f, 0.10f);
-	default: return FLinearColor(0.20f, 0.20f, 0.21f);
+	case Naeon::Faction::Cybernex: return FLinearColor(0.13f, 0.10f, 0.07f);
+	case Naeon::Faction::Grot: return FLinearColor(0.11f, 0.07f, 0.05f);
+	default: return FLinearColor(0.10f, 0.10f, 0.11f);
 	}
 }
 }
@@ -40,10 +40,12 @@ void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::Threa
 	{
 		Triangles.Add(static_cast<int32>(Index));
 	}
+	// Root geometry is built on worker threads, the same way as every finer patch.
 	for (const Naeon::PatchId& Root : Naeon::PlanetLod::Roots())
 	{
-		AddMesh(Root, BuildGeometry(GetGround(), Root));
-		Lod->MarkReady(Root);
+		Builds.Add({Root, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Source = System, BodyIndex = Body, Root] {
+			return BuildGeometry(Source->Bodies()[BodyIndex].Ground, Root);
+		})});
 	}
 }
 
@@ -128,7 +130,20 @@ void ANaeonPlanet::AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry)
 	Mesh->SetVisibility(false);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetRelativeLocation(Geometry.CenterCm);
-	Mesh->CreateMeshSection(0, Geometry.Positions, Triangles, Geometry.Normals, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), IsSolid(Id));
+	Mesh->SetCastShadow(true);
+	// From a kilometre up the local slopes are only a few degrees, and the lit ground reads as one sheet.
+	// The shading normal is tilted farther from straight up. The mesh itself stays where the flight model lands.
+	// Working value.
+	constexpr double NormalGain = 5.0;
+	TArray<FVector> Shaded;
+	Shaded.Reserve(Geometry.Normals.Num());
+	for (int32 Index = 0; Index < Geometry.Normals.Num(); ++Index)
+	{
+		const FVector Up = (Geometry.CenterCm + Geometry.Positions[Index]).GetSafeNormal();
+		const FVector Normal = Geometry.Normals[Index].GetSafeNormal();
+		Shaded.Add((Up + (Normal - Up) * NormalGain).GetSafeNormal());
+	}
+	Mesh->CreateMeshSection(0, Geometry.Positions, Triangles, Shaded, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), IsSolid(Id));
 	Mesh->SetMaterial(0, Material);
 	Meshes.Add(Id.Key(), Mesh);
 }

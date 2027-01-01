@@ -29,9 +29,10 @@ public:
 	bool IsLoaded() const { return System.IsValid(); }
 	const Naeon::StarSystem& GetSystem() const { return *System; }
 
-	// Replaces the planets, gates and locations. The world stays the same. False when the file is missing,
-	// broken, or has no gate back to the system the player is leaving.
-	bool EnterSystem(const FString& Id);
+	// Replaces the planets, gates and locations. The world stays the same. False when the file is missing or broken.
+	// A gate crossing also needs a gate back; a jump does not.
+	bool EnterSystem(const FString& Id, bool bNeedReturnGate = true);
+	bool HasSystemFile(const FString& Id) const;
 
 	// The only crossing between world and system positions. The star is at the world origin.
 	FVector ToWorld(const Naeon::Vec3& SystemM) const { return NaeonUnits::ToCm(SystemM); }

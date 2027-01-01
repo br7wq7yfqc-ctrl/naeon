@@ -1,8 +1,10 @@
 #include "NaeonPlayerController.h"
 
+#include "NaeonCore/Catalog.h"
 #include "NaeonGameMode.h"
 #include "NaeonInput.h"
 #include "NaeonPlayerState.h"
+#include "NaeonShip.h"
 #include "NaeonUniverseSubsystem.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -53,6 +55,9 @@ void ANaeonPlayerController::SetupInputComponent()
 	UEnhancedInputComponent* Actions = CastChecked<UEnhancedInputComponent>(InputComponent);
 	Actions->BindAction(Input->ChangeLayer, ETriggerEvent::Started, this, &ANaeonPlayerController::ChangeLayer);
 	Actions->BindAction(Input->NextDestination, ETriggerEvent::Started, this, &ANaeonPlayerController::SelectNextDestination);
+	Actions->BindAction(Input->SystemMap, ETriggerEvent::Started, this, &ANaeonPlayerController::ToggleSystemMap);
+	Actions->BindAction(Input->GalaxyMap, ETriggerEvent::Started, this, &ANaeonPlayerController::ToggleGalaxyMap);
+	Actions->BindAction(Input->Jump, ETriggerEvent::Started, this, &ANaeonPlayerController::StartJump);
 	ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer())->AddMappingContext(Input->Keys, 0);
 }
 
@@ -102,10 +107,50 @@ void ANaeonPlayerController::ChangeLayer()
 
 void ANaeonPlayerController::SelectNextDestination()
 {
+	if (Map == EMap::Galaxy)
+	{
+		const int32 Count = Naeon::KnownSystemCount();
+		GalaxyPick = Count > 0 ? (GalaxyPick + 1) % Count : 0;
+		return;
+	}
 	if (GetUniverse().IsLoaded())
 	{
 		const Naeon::StarSystem& System = GetUniverse().GetSystem();
 		const int32 Count = static_cast<int32>(System.Anchors().size() + System.Def().Gates.size());
 		Destination = Count > 0 ? (Destination + 1) % Count : INDEX_NONE;
+	}
+}
+
+void ANaeonPlayerController::ToggleSystemMap()
+{
+	Map = Map == EMap::System ? EMap::None : EMap::System;
+}
+
+void ANaeonPlayerController::ToggleGalaxyMap()
+{
+	Map = Map == EMap::Galaxy ? EMap::None : EMap::Galaxy;
+}
+
+FString ANaeonPlayerController::GalaxyPickId() const
+{
+	return UTF8_TO_TCHAR(Naeon::KnownSystem(GalaxyPick).data());
+}
+
+void ANaeonPlayerController::StartJump()
+{
+	RequestJump(GalaxyPickId());
+}
+
+void ANaeonPlayerController::ServerRequestJump_Implementation(const FString& SystemId)
+{
+	ANaeonShip* Ship = Cast<ANaeonShip>(GetPawn());
+	if (!Ship)
+	{
+		ClientRefuse(static_cast<uint8>(Naeon::RefusalCode::JumpNeedsShip), 0.0, 0.0);
+		return;
+	}
+	if (const Naeon::Refusal Refusal = Ship->StartJump(SystemId))
+	{
+		ClientRefuse(static_cast<uint8>(Refusal.Code), Refusal.Actual, Refusal.Required);
 	}
 }

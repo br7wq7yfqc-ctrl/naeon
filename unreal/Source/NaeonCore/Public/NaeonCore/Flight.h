@@ -24,6 +24,9 @@ enum class RefusalCode : std::uint8_t
 	TooFarFromShip,  // metres
 	GateTooFast,     // metres per second
 	GateDormant,
+	JumpMassLock,    // metres left to the shell
+	JumpNoSystem,
+	JumpNeedsShip,
 };
 
 // A refusal always carries the numbers of the unmet condition so that the UI can name it.
@@ -94,6 +97,8 @@ NAEONCORE_API void TakeOff(FlightState& State);
 NAEONCORE_API Refusal CheckBoarding(const FlightState& State, double ToShipM, const FlightTuning& Tuning);
 // Open, infected and contested gates accept a slow ship. Infection stacks wait for combat.
 NAEONCORE_API Refusal CheckGate(const GateDef& Gate, double SpeedMs);
+// A jump needs open space: the drive does not charge inside a mass lock.
+NAEONCORE_API Refusal CheckJump(const Surroundings& Place);
 
 struct AutopilotOrder
 {

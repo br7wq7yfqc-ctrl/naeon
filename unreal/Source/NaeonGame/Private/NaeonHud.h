@@ -23,5 +23,8 @@ private:
 	void DrawFlight(const ANaeonPlayerController& Player, const ANaeonShip& Ship);
 	void DrawWalk(const ANaeonPlayerController& Player, const ANaeonWalker& Walker);
 	void DrawDestination(const ANaeonPlayerController& Player, const APawn& Pawn);
+	void DrawMap(const ANaeonPlayerController& Player, const APawn& Pawn);
+	void DrawKeys(const FString& Keys);
 	void Print(const FString& Line, double X, double Y, float Size, const FLinearColor& Color, bool bCentered = false);
+	float LineWidth(const FString& Line, float Size) const;
 };

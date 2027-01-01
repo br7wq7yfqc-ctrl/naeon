@@ -39,7 +39,8 @@ ANaeonSky::ANaeonSky()
 	FillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("FillLight"));
 	FillLight->SetupAttachment(Root);
 	FillLight->SetMobility(EComponentMobility::Movable);
-	FillLight->SetIntensity(2.5f);
+	// A strong fill lifts every slope to the same brightness. From the approach camera the ground then reads as one sheet.
+	FillLight->SetIntensity(0.9f);
 	FillLight->SetCastShadows(false);
 	FillLight->SetAtmosphereSunLight(false);
 	FillLight->SetForwardShadingPriority(0);
@@ -49,7 +50,8 @@ ANaeonSky::ANaeonSky()
 	SkyLight->SetMobility(EComponentMobility::Movable);
 	// Real-time capture needs a visible atmosphere. In open space the engine draws a warning instead, so capture waits.
 	SkyLight->bRealTimeCapture = false;
-	SkyLight->SetIntensity(1.0f);
+	// Full sky light fills the valleys. Working value: enough to keep a shadowed pad readable on foot.
+	SkyLight->SetIntensity(0.45f);
 	// "Lower" means world -Z, which is an arbitrary side of a globe.
 	SkyLight->bLowerHemisphereIsBlack = false;
 
@@ -89,6 +91,12 @@ void ANaeonSky::Follow(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec
 	AimStarLight(Star, FromStar);
 
 	const Naeon::Surroundings Place = System.Survey(Viewer);
+	// The engine draws sun shadows only within 400 m. The approach camera hangs more than a kilometre up,
+	// so the ground under it gets no shadow and the descent reads as one flat sheet. Working reach.
+	const double ShadowReachM = Place.Body >= 0 ? FMath::Clamp(Place.AltitudeM * 4.0 + 600.0, 400.0, 20000.0) : 400.0;
+	// Steps of 50 m keep a slow descent from throwing the shadow maps away on every frame.
+	const float ShadowCm = static_cast<float>(FMath::RoundToDouble(ShadowReachM / 50.0) * 50.0 * NaeonUnits::CmPerM);
+	StarLight->SetDynamicShadowDistanceMovableLight(ShadowCm);
 	bool bSeeBackground = true;
 	if (Place.Body >= 0)
 	{
@@ -132,6 +140,8 @@ void ANaeonSky::WrapAtmosphere(const UNaeonUniverseSubsystem& Universe, const Na
 		Atmosphere->SetAtmosphereHeight(static_cast<float>(HeightKm));
 		Atmosphere->SetRayleighExponentialDistribution(static_cast<float>(RayleighShare * HeightKm));
 		Atmosphere->SetMieExponentialDistribution(static_cast<float>(MieShare * HeightKm));
+		// Default aerial perspective paints the ground white already a few kilometres out. Working value.
+		Atmosphere->SetAerialPespectiveViewDistanceScale(0.35f);
 	}
 	if (Atmosphere->GetVisibleFlag() != bWanted)
 	{

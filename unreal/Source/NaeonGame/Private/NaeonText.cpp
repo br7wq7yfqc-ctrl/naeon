@@ -96,6 +96,11 @@ FString NaeonText::GateSpoolLine(const FString& ToSystem, double LeftS)
 	return TEXT("Гейт в ") + ToSystem + TEXT(", раскрутка ") + Number(LeftS, 1) + TEXT(" с");
 }
 
+FString NaeonText::JumpLine(const FString& ToSystem, double LeftS)
+{
+	return TEXT("Прыжок в ") + ToSystem + TEXT(", тоннель ") + Number(LeftS, 1) + TEXT(" с");
+}
+
 FString NaeonText::Reason(const Naeon::Refusal& Refusal)
 {
 	const double Actual = Refusal.Actual;
@@ -124,6 +129,12 @@ FString NaeonText::Reason(const Naeon::Refusal& Refusal)
 		return TEXT("Гейт принимает не быстрее ") + Speed(Required) + TEXT(", сейчас ") + Speed(Actual);
 	case Naeon::RefusalCode::GateDormant:
 		return TEXT("Гейт спит, пройти через него пока нельзя");
+	case Naeon::RefusalCode::JumpMassLock:
+		return TEXT("Прыжок заперт: до границы mass lock ещё ") + Distance(Actual);
+	case Naeon::RefusalCode::JumpNoSystem:
+		return TEXT("Этой системы нет в данных, прыжок не начат");
+	case Naeon::RefusalCode::JumpNeedsShip:
+		return TEXT("Прыжок начинается только с корабля");
 	default:
 		return {};
 	}
@@ -131,10 +142,10 @@ FString NaeonText::Reason(const Naeon::Refusal& Refusal)
 
 FString NaeonText::ShipKeys()
 {
-	return TEXT("W A S D, Space, Ctrl: тяга    мышь: поворот    Q E: крен    1 HOVER  2 SCM  3 NAV  4 CRUISE    T: автопилот    Tab: следующая цель    F: выйти");
+	return TEXT("W A S D, Space, Ctrl: тяга    мышь: поворот    Q E: крен    1 HOVER  2 SCM  3 NAV  4 CRUISE    T: автопилот    Tab: цель    F: выйти    M: система    N: галактика    J: прыжок");
 }
 
 FString NaeonText::WalkerKeys()
 {
-	return TEXT("W A S D: идти    Shift: бежать    Space: прыгнуть    мышь: осмотреться    Tab: следующая цель    F: сесть в корабль");
+	return TEXT("W A S D: идти    Shift: бежать    Space: прыгнуть    мышь: осмотреться    Tab: цель    F: сесть в корабль    M: система    N: галактика");
 }

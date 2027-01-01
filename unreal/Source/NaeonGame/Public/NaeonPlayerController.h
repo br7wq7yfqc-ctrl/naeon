@@ -32,6 +32,15 @@ public:
 	// Code is None when there is nothing to show.
 	Naeon::Refusal GetRefusalOnScreen() const;
 
+	enum class EMap : uint8 { None, System, Galaxy };
+	EMap GetMap() const { return Map; }
+	void SetMap(EMap Which) { Map = Which; }
+	int32 GetGalaxyPick() const { return GalaxyPick; }
+	FString GalaxyPickId() const;
+
+	// The answer is a tunnel or a refusal on the screen.
+	void RequestJump(const FString& SystemId) { ServerRequestJump(SystemId); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -42,11 +51,17 @@ private:
 	UFUNCTION(Server, Reliable)
 	void ServerRequestLayer(FName Layer);
 
+	UFUNCTION(Server, Reliable)
+	void ServerRequestJump(const FString& SystemId);
+
 	UFUNCTION(Client, Reliable)
 	void ClientRefuse(uint8 Code, double Actual, double Required);
 
 	void ChangeLayer();
 	void SelectNextDestination();
+	void ToggleSystemMap();
+	void ToggleGalaxyMap();
+	void StartJump();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNaeonInput> Input;
@@ -54,4 +69,6 @@ private:
 	int32 Destination = INDEX_NONE;
 	Naeon::Refusal LastRefusal;
 	double LastRefusalTime = 0.0;
+	EMap Map = EMap::None;
+	int32 GalaxyPick = 0;
 };

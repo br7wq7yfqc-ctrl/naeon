@@ -356,6 +356,16 @@ bool IsKnownSystem(std::string_view Id)
 	return std::find(KnownSystems.begin(), KnownSystems.end(), Id) != KnownSystems.end();
 }
 
+int KnownSystemCount()
+{
+	return static_cast<int>(KnownSystems.size());
+}
+
+std::string_view KnownSystem(int Index)
+{
+	return Index >= 0 && Index < KnownSystemCount() ? KnownSystems[static_cast<std::size_t>(Index)] : std::string_view{};
+}
+
 bool IsKnownSitePin(std::string_view Id)
 {
 	return std::find(KnownSitePins.begin(), KnownSitePins.end(), Id) != KnownSitePins.end();

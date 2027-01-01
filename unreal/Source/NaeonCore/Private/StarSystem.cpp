@@ -74,6 +74,12 @@ Vec3 StarSystem::GateArrival(int Gate) const
 	return Position + Normalized(Position) * (GateRingRadiusM + GateArrivalOffsetM);
 }
 
+Vec3 StarSystem::JumpArrival() const
+{
+	const double AwayM = JumpArrivalLockShare * MassLockFactor * Definition.Star.RadiusM;
+	return {AwayM, 0.0, 0.0};
+}
+
 Vec3 StarSystem::SpawnPosition() const
 {
 	const int Gate = FindGate(Definition.Spawn.Gate);

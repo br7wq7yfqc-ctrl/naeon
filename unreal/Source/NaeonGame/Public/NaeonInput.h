@@ -46,4 +46,14 @@ public:
 	// Out of the ship and back.
 	UPROPERTY()
 	TObjectPtr<UInputAction> ChangeLayer;
+
+	UPROPERTY()
+	TObjectPtr<UInputAction> SystemMap;
+
+	UPROPERTY()
+	TObjectPtr<UInputAction> GalaxyMap;
+
+	// Starts a jump to the system chosen on the galaxy map.
+	UPROPERTY()
+	TObjectPtr<UInputAction> Jump;
 };
