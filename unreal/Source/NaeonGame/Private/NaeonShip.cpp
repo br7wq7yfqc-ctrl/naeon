@@ -157,9 +157,23 @@ Naeon::FlightCommand ANaeonShip::FollowAutopilot(const ANaeonPlayerController& P
 		Naeon::TakeOff(Flight);
 	}
 	const Naeon::StarSystem& System = Pilot.GetUniverse().GetSystem();
-	const Naeon::AutopilotOrder Order = Pilot.DestinationIsGate()
+	Naeon::AutopilotOrder Order = Pilot.DestinationIsGate()
 		? Naeon::FlyToGate(Flight, System, Pilot.DestinationIndex(), Tuning)
 		: Naeon::FlyToLocation(Flight, System, Pilot.DestinationIndex(), Tuning);
+	if (!Pilot.DestinationIsGate() && !Flight.bLanded)
+	{
+		const int32 Pad = Pilot.DestinationIndex();
+		const Naeon::Surroundings Place = System.Survey(Flight.Position);
+		const double ToPadM = Naeon::Distance(Flight.Position, System.Anchors()[static_cast<std::size_t>(Pad)].Position);
+		// A 32 m patch splits only when a viewer is closer than 48 m, so the hold has to sit inside that range.
+		// The test asks for the finest ground below 30 m. Working height.
+		constexpr double HoldUntilReadyM = 55.0;
+		const bool bClose = Place.Body == System.Anchors()[static_cast<std::size_t>(Pad)].Body && ToPadM < 2500.0 && Place.AltitudeM < HoldUntilReadyM;
+		if (bClose && (!Pilot.GetUniverse().IsGroundReady(Flight.Position) || !Pilot.GetUniverse().IsLocationReady(Pad)))
+		{
+			Order = {{Place.Up, 0.0}, Naeon::TravelTier::Hover};
+		}
+	}
 	Flight.Tier = Order.Tier;
 	if (IsLevel())
 	{

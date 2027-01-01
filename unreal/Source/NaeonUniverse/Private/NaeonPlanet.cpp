@@ -1,17 +1,25 @@
 #include "NaeonPlanet.h"
 
+#include "NaeonCore/CubeSphere.h"
 #include "NaeonGraybox.h"
 #include "NaeonUnits.h"
 
 #include "Engine/CollisionProfile.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
 {
 constexpr int32 PatchQuads = 32;
 // Creating a mesh costs game thread time, so a burst of finished patches is spread over frames.
-constexpr int32 MaxNewMeshesPerFrame = 4;
+constexpr int32 MaxNewMeshesPerFrame = 2;
+// Working budget: one upload may finish, the next waits for the following frame.
+constexpr double MeshUploadBudgetS = 0.004;
+// Destroying a released patch also cooks collision again, so the burst is spread out.
+constexpr int32 MaxRetirePerFrame = 4;
+constexpr int32 MaxPooledMeshes = 24;
 
 FLinearColor GroundColor(Naeon::Faction Owner)
 {
@@ -69,6 +77,7 @@ ANaeonPlanet::FGeometry ANaeonPlanet::BuildGeometry(const Naeon::Terrain& Ground
 
 void ANaeonPlanet::UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers)
 {
+	const double Started = FPlatformTime::Seconds();
 	int32 NewMeshes = 0;
 	for (int32 Index = 0; Index < Builds.Num() && NewMeshes < MaxNewMeshesPerFrame;)
 	{
@@ -77,11 +86,17 @@ void ANaeonPlanet::UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers)
 			++Index;
 			continue;
 		}
+		// The first finished patch of the frame is always handed over, so a slow upload cannot stall the ground.
+		if (NewMeshes > 0 && FPlatformTime::Seconds() - Started > MeshUploadBudgetS)
+		{
+			break;
+		}
 		AddMesh(Builds[Index].Id, Builds[Index].Task.GetResult());
 		Lod->MarkReady(Builds[Index].Id);
 		Builds.RemoveAt(Index);
 		++NewMeshes;
 	}
+	UploadMs = 1000.0 * (FPlatformTime::Seconds() - Started);
 
 	const Naeon::PlanetLod::Changes Changes = Lod->Update(BodyViewers);
 	for (const Naeon::PatchId& Id : Changes.Build)
@@ -104,29 +119,56 @@ void ANaeonPlanet::UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers)
 	{
 		DropMesh(Id);
 	}
+	EnableCookedCollision();
+	RetireMeshes();
 }
 
 bool ANaeonPlanet::IsGroundReady(const Naeon::Vec3& UnitDirection) const
 {
-	return Lod && Lod->VisibleLevelAt(UnitDirection) == Lod->MaxLevel();
+	if (!Lod || Lod->VisibleLevelAt(UnitDirection) != Lod->MaxLevel())
+	{
+		return false;
+	}
+	const TObjectPtr<UProceduralMeshComponent>* Mesh = Meshes.Find(Naeon::PatchAt(UnitDirection, Lod->MaxLevel()).Key());
+	return Mesh && *Mesh && IsCollisionCooked(**Mesh);
+}
+
+void ANaeonPlanet::CountMeshes(int32& OutMeshes, int32& OutVisible, int32& OutBuilds, int32& OutRetired) const
+{
+	OutMeshes = Meshes.Num();
+	OutVisible = 0;
+	for (const TPair<uint64, TObjectPtr<UProceduralMeshComponent>>& Pair : Meshes)
+	{
+		OutVisible += Pair.Value && Pair.Value->IsVisible() ? 1 : 0;
+	}
+	OutBuilds = Builds.Num();
+	OutRetired = RetiredMeshes.Num() + FreeMeshes.Num();
+}
+
+UProceduralMeshComponent* ANaeonPlanet::MakeMesh()
+{
+	if (FreeMeshes.Num() > 0)
+	{
+		return FreeMeshes.Pop();
+	}
+	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh->bUseAsyncCooking = true;
+	Mesh->SetCanEverAffectNavigation(false);
+	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Mesh->SetupAttachment(GetRootComponent());
+	Mesh->RegisterComponent();
+	return Mesh;
+}
+
+bool ANaeonPlanet::IsCollisionCooked(const UProceduralMeshComponent& Mesh) const
+{
+	// Async cooking leaves the body empty until the worker finishes. Collision stays off until then.
+	return Mesh.ProcMeshBodySetup && Mesh.ProcMeshBodySetup->bCreatedPhysicsMeshes;
 }
 
 void ANaeonPlanet::AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry)
 {
-	UProceduralMeshComponent* Mesh = nullptr;
-	if (FreeMeshes.Num() > 0)
-	{
-		Mesh = FreeMeshes.Pop();
-	}
-	else
-	{
-		Mesh = NewObject<UProceduralMeshComponent>(this);
-		Mesh->bUseAsyncCooking = true;
-		Mesh->SetCanEverAffectNavigation(false);
-		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-		Mesh->SetupAttachment(GetRootComponent());
-		Mesh->RegisterComponent();
-	}
+	UProceduralMeshComponent* Mesh = MakeMesh();
 	Mesh->SetVisibility(false);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetRelativeLocation(Geometry.CenterCm);
@@ -145,6 +187,7 @@ void ANaeonPlanet::AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry)
 	}
 	Mesh->CreateMeshSection(0, Geometry.Positions, Triangles, Shaded, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), IsSolid(Id));
 	Mesh->SetMaterial(0, Material);
+	Mesh->PrecachePSOs();
 	Meshes.Add(Id.Key(), Mesh);
 }
 
@@ -152,7 +195,30 @@ void ANaeonPlanet::ShowMesh(const Naeon::PatchId& Id, bool bVisible)
 {
 	UProceduralMeshComponent* Mesh = Meshes.FindChecked(Id.Key());
 	Mesh->SetVisibility(bVisible);
-	Mesh->SetCollisionEnabled(bVisible && IsSolid(Id) ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	// Collision waits until the cook has finished. Turning it on earlier cooks the same mesh on the game thread.
+	const bool bSolidReady = bVisible && IsSolid(Id) && IsCollisionCooked(*Mesh);
+	Mesh->SetCollisionEnabled(bSolidReady ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+}
+
+void ANaeonPlanet::EnableCookedCollision()
+{
+	for (const TPair<uint64, TObjectPtr<UProceduralMeshComponent>>& Pair : Meshes)
+	{
+		UProceduralMeshComponent* Mesh = Pair.Value;
+		if (!Mesh || !Mesh->IsVisible() || Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+		{
+			continue;
+		}
+		const Naeon::PatchId Id{
+			static_cast<std::uint8_t>(Pair.Key >> 61),
+			static_cast<std::uint8_t>((Pair.Key >> 56) & 0x1f),
+			static_cast<std::uint32_t>((Pair.Key >> 28) & 0x0fffffff),
+			static_cast<std::uint32_t>(Pair.Key & 0x0fffffff)};
+		if (IsSolid(Id) && IsCollisionCooked(*Mesh))
+		{
+			Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+	}
 }
 
 void ANaeonPlanet::DropMesh(const Naeon::PatchId& Id)
@@ -161,7 +227,27 @@ void ANaeonPlanet::DropMesh(const Naeon::PatchId& Id)
 	TObjectPtr<UProceduralMeshComponent> Mesh;
 	if (Meshes.RemoveAndCopyValue(Id.Key(), Mesh))
 	{
-		Mesh->ClearAllMeshSections();
-		FreeMeshes.Add(Mesh);
+		Mesh->SetVisibility(false);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RetiredMeshes.Add(Mesh);
 	}
+}
+
+void ANaeonPlanet::RetireMeshes()
+{
+	const int32 Last = FMath::Min(MaxRetirePerFrame, RetiredMeshes.Num());
+	for (int32 Index = 0; Index < Last; ++Index)
+	{
+		UProceduralMeshComponent* Mesh = RetiredMeshes[Index];
+		Mesh->ClearAllMeshSections();
+		if (FreeMeshes.Num() < MaxPooledMeshes)
+		{
+			FreeMeshes.Add(Mesh);
+		}
+		else
+		{
+			Mesh->DestroyComponent();
+		}
+	}
+	RetiredMeshes.RemoveAt(0, Last);
 }

@@ -31,8 +31,10 @@ void ANaeonPrecache::BeginPlay()
 	Graybox->AddPart(ENaeonShape::Cone, FVector(4.0, 0.0, 0.0), FVector::OneVector, Color);
 	Graybox->AddPart(ENaeonShape::Sphere, FVector(6.0, 0.0, 0.0), FVector::OneVector, Color);
 	Ground->SetMaterial(0, Graybox->MakeMaterial(Color));
+	// The ground that carries the ship is a colliding procedural mesh. The first landing must not compile that path.
+	Ground->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Ground->CreateMeshSection(0, {FVector::ZeroVector, FVector(100.0, 0.0, 0.0), FVector(0.0, 100.0, 0.0)}, {0, 1, 2},
-		{FVector::UpVector, FVector::UpVector, FVector::UpVector}, {}, {}, {}, false);
+		{FVector::UpVector, FVector::UpVector, FVector::UpVector}, {}, {}, {}, true);
 	Sign->SetText(FText::FromString(TEXT("Pad")));
 	Ground->PrecachePSOs();
 	Sign->PrecachePSOs();

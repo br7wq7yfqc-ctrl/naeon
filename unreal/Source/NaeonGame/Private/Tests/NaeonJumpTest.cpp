@@ -45,7 +45,7 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		Watch.Note();
+		Watch.Note(&Test, Player->GetUniverse().DescribeLoad());
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		return Step();
@@ -126,6 +126,7 @@ private:
 			{
 				Test.TestTrue(TEXT("The tunnel was visible"), bSawTunnel);
 				Test.TestTrue(TEXT("Cargo is kept"), Player->GetPlayerState<ANaeonPlayerState>()->Context.CargoSnapshot.Num() == 1);
+				Test.AddInfo(Player->GetUniverse().DescribeLoad());
 				Watch.Finish(Test, TEXT("Jump to Helios Reach"), LastTime - PhaseStart, Frames);
 				PhaseStart = LastTime;
 				Frames = 0;
@@ -138,6 +139,7 @@ private:
 		if (SystemId() == TEXT("ARK"))
 		{
 			Test.TestTrue(TEXT("Cargo is kept on the way back"), Player->GetPlayerState<ANaeonPlayerState>()->Context.CargoSnapshot.Num() == 1);
+			Test.AddInfo(Player->GetUniverse().DescribeLoad());
 			Watch.Finish(Test, TEXT("Jump back to ARK"), LastTime - PhaseStart, Frames);
 			return true;
 		}

@@ -24,6 +24,7 @@ public:
 	void Follow(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec3& Viewer);
 	// The body index belongs to the system that was left.
 	void ForgetBody();
+	bool IsAtmosphereVisible() const;
 
 private:
 	struct FBackgroundStar

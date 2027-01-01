@@ -26,6 +26,10 @@ public:
 
 	bool IsGroundReady(const Naeon::Vec3& UnitDirection) const;
 
+	// Meshes still alive, meshes on screen, builds not handed over yet, and meshes waiting to be destroyed.
+	void CountMeshes(int32& OutMeshes, int32& OutVisible, int32& OutBuilds, int32& OutRetired) const;
+	double GetUploadMs() const { return UploadMs; }
+
 private:
 	struct FGeometry
 	{
@@ -48,6 +52,10 @@ private:
 	void AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry);
 	void ShowMesh(const Naeon::PatchId& Id, bool bVisible);
 	void DropMesh(const Naeon::PatchId& Id);
+	void EnableCookedCollision();
+	void RetireMeshes();
+	bool IsCollisionCooked(const UProceduralMeshComponent& Mesh) const;
+	UProceduralMeshComponent* MakeMesh();
 
 	TSharedPtr<const Naeon::StarSystem, ESPMode::ThreadSafe> System;
 	int32 Body = 0;
@@ -66,4 +74,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> FreeMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> RetiredMeshes;
+
+	double UploadMs = 0.0;
 };

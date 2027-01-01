@@ -82,6 +82,11 @@ void ANaeonSky::ForgetBody()
 	LightDirection = FVector::ZeroVector;
 }
 
+bool ANaeonSky::IsAtmosphereVisible() const
+{
+	return Atmosphere && Atmosphere->GetVisibleFlag();
+}
+
 void ANaeonSky::Follow(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec3& Viewer)
 {
 	const Naeon::StarSystem& System = Universe.GetSystem();

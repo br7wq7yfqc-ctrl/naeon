@@ -7,13 +7,17 @@
 #include "NaeonSky.h"
 #include "NaeonUniverseLog.h"
 
+#include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
+#include "WorldPartition/WorldPartition.h"
 
 #include <string>
 
@@ -151,6 +155,9 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGat
 		Sky->ForgetBody();
 	}
 	UE_LOG(LogNaeonUniverse, Log, TEXT("Entered %s from %s"), *Id, *Leaving);
+	UE_LOG(LogNaeonUniverse, Log, TEXT("%s"), *DescribeLoad());
+	// Destroy finishes at the end of the frame. The next tick shows whether the old system is really gone.
+	bDescribeAfterSwap = true;
 	return true;
 }
 
@@ -161,6 +168,7 @@ void UNaeonUniverseSubsystem::Tick(float DeltaS)
 	{
 		return;
 	}
+	const double Started = FPlatformTime::Seconds();
 
 	const std::vector<Naeon::Viewer> Viewers = CollectViewers();
 	for (int32 Index = 0; Index < Planets.Num(); ++Index)
@@ -177,6 +185,79 @@ void UNaeonUniverseSubsystem::Tick(float DeltaS)
 	{
 		Sky->Follow(*this, Viewers.front().Position);
 	}
+	LastTickMs = 1000.0 * (FPlatformTime::Seconds() - Started);
+	if (bDescribeAfterSwap)
+	{
+		bDescribeAfterSwap = false;
+		UE_LOG(LogNaeonUniverse, Log, TEXT("After the swap: %s"), *DescribeLoad());
+	}
+}
+
+FString UNaeonUniverseSubsystem::DescribeLoad() const
+{
+	UWorld* World = GetWorld();
+	int32 Meshes = 0;
+	int32 Visible = 0;
+	int32 Builds = 0;
+	int32 Retired = 0;
+	double UploadMs = 0.0;
+	for (const ANaeonPlanet* Planet : Planets)
+	{
+		if (!Planet)
+		{
+			continue;
+		}
+		int32 PlanetMeshes = 0;
+		int32 PlanetVisible = 0;
+		int32 PlanetBuilds = 0;
+		int32 PlanetRetired = 0;
+		Planet->CountMeshes(PlanetMeshes, PlanetVisible, PlanetBuilds, PlanetRetired);
+		Meshes += PlanetMeshes;
+		Visible += PlanetVisible;
+		Builds += PlanetBuilds;
+		Retired += PlanetRetired;
+		UploadMs += Planet->GetUploadMs();
+	}
+	int32 LoadedLocations = 0;
+	for (const ANaeonLocation* Location : Locations)
+	{
+		LoadedLocations += Location ? 1 : 0;
+	}
+	int32 Actors = 0;
+	int32 Ticking = 0;
+	int32 PlanetsAlive = 0;
+	int32 GatesAlive = 0;
+	int32 LocationsAlive = 0;
+	if (World)
+	{
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			++Actors;
+			Ticking += It->PrimaryActorTick.IsTickFunctionEnabled() ? 1 : 0;
+			PlanetsAlive += It->IsA<ANaeonPlanet>() && !It->IsActorBeingDestroyed() ? 1 : 0;
+			GatesAlive += It->IsA<ANaeonGate>() && !It->IsActorBeingDestroyed() ? 1 : 0;
+			LocationsAlive += It->IsA<ANaeonLocation>() && !It->IsActorBeingDestroyed() ? 1 : 0;
+		}
+	}
+	int32 Streaming = 0;
+	int32 StreamingLoaded = 0;
+	if (World)
+	{
+		for (ULevelStreaming* Level : World->GetStreamingLevels())
+		{
+			if (Level)
+			{
+				++Streaming;
+				StreamingLoaded += Level->IsLevelLoaded() ? 1 : 0;
+			}
+		}
+	}
+	const TCHAR* Partition = World && World->GetWorldPartition() ? TEXT("world partition") : TEXT("no world partition");
+	const TCHAR* Air = Sky && Sky->IsAtmosphereVisible() ? TEXT("on") : TEXT("off");
+	return FString::Printf(
+		TEXT("%s: planets %d, gates %d, locations %d, meshes %d visible %d, builds %d, retired %d, upload %.1f ms, tick %.1f ms, atmosphere %s, actors %d, ticking %d, streamed levels %d/%d, %s"),
+		*FString(UTF8_TO_TCHAR(System->Def().Id.c_str())), PlanetsAlive, GatesAlive, LocationsAlive,
+		Meshes, Visible, Builds, Retired, UploadMs, LastTickMs, Air, Actors, Ticking, StreamingLoaded, Streaming, Partition);
 }
 
 TStatId UNaeonUniverseSubsystem::GetStatId() const
@@ -212,7 +293,14 @@ std::vector<Naeon::Viewer> UNaeonUniverseSubsystem::CollectViewers() const
 			FVector Eye;
 			FRotator Look;
 			Player->GetPlayerViewPoint(Eye, Look);
-			Viewers.push_back({ToSystem(Eye), NaeonUnits::ToMetres(Pawn->GetVelocity())});
+			const Naeon::Vec3 Speed = NaeonUnits::ToMetres(Pawn->GetVelocity());
+			Viewers.push_back({ToSystem(Eye), Speed});
+			// The camera hangs behind the hull. The ground under the ship has to be ready before the camera gets there.
+			const Naeon::Vec3 Hull = ToSystem(Pawn->GetActorLocation());
+			if (Naeon::Distance(Hull, Viewers.back().Position) > 1.0)
+			{
+				Viewers.push_back({Hull, Speed});
+			}
 		}
 	}
 	return Viewers;

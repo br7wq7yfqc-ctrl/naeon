@@ -49,7 +49,7 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		Watch.Note();
+		Watch.Note(&Test, Universe().DescribeLoad());
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		CheckMotion(Frame);
@@ -188,6 +188,7 @@ private:
 	void FinishPhase(const TCHAR* Name)
 	{
 		const double TookS = LastTime - PhaseStart;
+		Test.AddInfo(Universe().DescribeLoad());
 		Watch.Finish(Test, Name, TookS, Frames);
 		PhaseStart = LastTime;
 		Frames = 0;

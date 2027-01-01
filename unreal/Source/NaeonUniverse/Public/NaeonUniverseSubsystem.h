@@ -38,9 +38,12 @@ public:
 	FVector ToWorld(const Naeon::Vec3& SystemM) const { return NaeonUnits::ToCm(SystemM); }
 	Naeon::Vec3 ToSystem(const FVector& WorldCm) const { return NaeonUnits::ToMetres(WorldCm); }
 
-	// The finest ground is on screen under this point.
+	// The finest ground is on screen under this point, and its collision has finished cooking.
 	bool IsGroundReady(const Naeon::Vec3& SystemM) const;
 	bool IsLocationReady(int32 Location) const;
+
+	// One line for the automation log: what is still loaded, and how many actors still tick.
+	FString DescribeLoad() const;
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -71,4 +74,6 @@ private:
 	// Shared with the worker threads that build the ground.
 	TSharedPtr<const Naeon::StarSystem, ESPMode::ThreadSafe> System;
 	Naeon::LocationStreamer Streamer;
+	double LastTickMs = 0.0;
+	bool bDescribeAfterSwap = false;
 };
