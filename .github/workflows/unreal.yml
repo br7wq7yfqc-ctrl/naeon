@@ -1,0 +1,63 @@
+name: Unreal
+
+on:
+  push:
+    branches: [main]
+    paths: ['unreal/**', '.github/workflows/unreal.yml']
+  pull_request:
+    paths: ['unreal/**', '.github/workflows/unreal.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core, ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { compiler: clang, os: ubuntu-24.04, cxx: clang++ }
+          - { compiler: gcc, os: ubuntu-24.04, cxx: g++ }
+          - { compiler: MSVC, os: windows-2025, cxx: cl }
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake -S unreal/Tests/NaeonCore -B build
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  setup-script:
+    name: Setup script
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # There is no engine on the runner. The script has to get through the whole check and say so, which is exit code 2.
+      - name: Windows PowerShell 5.1
+        shell: cmd
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File unreal\Scripts\Naeon.ps1
+          if %errorlevel% neq 2 exit /b 1
+          exit /b 0
+
+      - name: PowerShell 7
+        shell: cmd
+        run: |
+          pwsh -NoProfile -File unreal\Scripts\Naeon.ps1
+          if %errorlevel% neq 2 exit /b 1
+          exit /b 0
