@@ -95,9 +95,11 @@ void ANaeonWalker::Sleep()
 	bAwake = false;
 	SetActorHiddenInGame(true);
 	SetActorEnableCollision(false);
-	SetActorTickEnabled(true);
+	Boom->bDoCollisionTest = false;
 	GetCharacterMovement()->SetComponentTickEnabled(false);
 	GetCharacterMovement()->StopMovementImmediately();
+	// Parts still have to be added. After that a hidden pilot does not tick through the flight.
+	SetActorTickEnabled(PendingParts.Num() > 0 || !bPartsQueued);
 }
 
 void ANaeonWalker::Prime(const FTransform& Where)
@@ -105,6 +107,7 @@ void ANaeonWalker::Prime(const FTransform& Where)
 	SetActorTransform(Where, false, nullptr, ETeleportType::TeleportPhysics);
 	GetCharacterMovement()->SetComponentTickEnabled(true);
 	bAwake = true;
+	SetActorTickEnabled(true);
 	StandUpright();
 }
 
@@ -114,6 +117,7 @@ void ANaeonWalker::Wake(const FTransform& Where)
 	Prime(Where);
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
+	Boom->bDoCollisionTest = true;
 	SetActorTickEnabled(true);
 }
 
@@ -136,6 +140,10 @@ void ANaeonWalker::Tick(float DeltaS)
 	if (bAwake)
 	{
 		StandUpright();
+	}
+	else if (PendingParts.Num() == 0)
+	{
+		SetActorTickEnabled(false);
 	}
 	if (UNaeonUniverseSubsystem* Universe = GetWorld()->GetSubsystem<UNaeonUniverseSubsystem>())
 	{

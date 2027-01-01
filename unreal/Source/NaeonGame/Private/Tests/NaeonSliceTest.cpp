@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "NaeonFrameWatch.h"
+#include "NaeonShot.h"
 #include "UnrealClient.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -142,10 +143,10 @@ private:
 
 	bool Walk()
 	{
-		// The last screenshot is written at the end of the frame that asked for it.
+		// The capture is done. The PNG may still be writing on the image queue.
 		if (Shots.Contains(TEXT("6-neighbour")))
 		{
-			return true;
+			return !NaeonShot::Busy();
 		}
 		const Naeon::Surroundings Place = System().Survey(Position());
 		const Naeon::Vec3 ToGoal = System().Anchors()[Approach].Position - Position();
@@ -223,7 +224,7 @@ private:
 		if (FApp::CanEverRender())
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Slice") / Name) + TEXT(".png");
-			FScreenshotRequest::RequestScreenshot(File, true, false, false, FIntRect(), true);
+			NaeonShot::Request(File);
 			Watch.MarkScreenshot();
 		}
 	}

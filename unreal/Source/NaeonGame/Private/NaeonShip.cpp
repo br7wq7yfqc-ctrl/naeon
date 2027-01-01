@@ -98,7 +98,14 @@ void ANaeonShip::Tick(float DeltaS)
 		const double AltitudeM = Pilot->GetUniverse().IsLoaded() ? Pilot->GetUniverse().GetSystem().Survey(Flight.Position).AltitudeM : 1.0e9;
 		if (State->Walker && (Flight.bLanded || AltitudeM < 400.0))
 		{
-			State->Walker->Prime(GetActorTransform());
+			if (!State->Walker->IsAwake())
+			{
+				State->Walker->Prime(GetActorTransform());
+			}
+		}
+		else if (State->Walker && State->Walker->IsAwake() && State->Walker->IsHidden())
+		{
+			State->Walker->Sleep();
 		}
 	}
 	if (JumpLeftS > 0.0)

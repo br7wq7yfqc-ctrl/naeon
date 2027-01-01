@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "NaeonFrameWatch.h"
+#include "NaeonShot.h"
 #include "UnrealClient.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -85,7 +86,7 @@ private:
 		if (FApp::CanEverRender())
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Slice") / Name) + TEXT(".png");
-			FScreenshotRequest::RequestScreenshot(File, true, false, false, FIntRect(), true);
+			NaeonShot::Request(File);
 			Watch.MarkScreenshot();
 		}
 	}
@@ -149,7 +150,7 @@ private:
 			Test.TestTrue(TEXT("Cargo is kept on the way back"), Player->GetPlayerState<ANaeonPlayerState>()->Context.CargoSnapshot.Num() == 1);
 			Test.AddInfo(Player->GetUniverse().DescribeLoad());
 			Watch.Finish(Test, TEXT("Jump back to ARK"), LastTime - PhaseStart, Frames);
-			return true;
+			return !NaeonShot::Busy();
 		}
 		return !Test.TestTrue(TEXT("The jump back to ARK finishes"), LastTime - PhaseStart < 20.0);
 	}

@@ -35,6 +35,9 @@ public:
 	void QueueRoot(const Naeon::PatchId& Id);
 	void UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers);
 	void SetUploadLimit(int32 Limit) { UploadLimit = Limit; }
+	// The system is leaving. Meshes come down a few per frame, then the actor can go.
+	void BeginLeave();
+	bool RetireLeave(int32& Budget);
 
 	static FGeometry BuildGeometry(const Naeon::Terrain& Ground, const Naeon::PatchId& Id);
 

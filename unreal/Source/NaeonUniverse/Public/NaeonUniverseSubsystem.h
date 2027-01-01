@@ -25,6 +25,7 @@ public:
 	UNaeonUniverseSubsystem();
 	virtual ~UNaeonUniverseSubsystem() override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 	virtual void Tick(float DeltaS) override;
 	virtual TStatId GetStatId() const override;
@@ -64,9 +65,12 @@ private:
 	bool ReadSystem(const FString& Id, Naeon::SystemDef& Out) const;
 	void SpawnSystem();
 	void ClearSystem();
+	void TickLeave();
 	void TickPrepare();
 	void DropPrepare();
 	void WarmPreparedMesh();
+	void BindFrameScopes();
+	void NoteEngineFrame();
 
 	UPROPERTY(Config)
 	FString SystemId;
@@ -81,6 +85,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ANaeonGate>> Gates;
 
+	// Hidden actors of the system that was left. Destroyed a few meshes per frame.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ANaeonPlanet>> LeavingPlanets;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> LeavingActors;
+
 	UPROPERTY(Transient)
 	TObjectPtr<ANaeonSky> Sky;
 
@@ -92,6 +103,13 @@ private:
 	int32 ArrivalFrames = 0;
 
 	TMap<FName, double> FrameCosts;
+	TMap<FName, double> LastFrameCosts;
+	mutable double FlushSeenMs = 0.0;
+	double LastFlushMs = 0.0;
+	double GcStartedS = 0.0;
+	FDelegateHandle PreGcHandle;
+	FDelegateHandle PostGcHandle;
+	FDelegateHandle EndFrameHandle;
 
 	TUniquePtr<FNaeonPrepare> Prepare;
 

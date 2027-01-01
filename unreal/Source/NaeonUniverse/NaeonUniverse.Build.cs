@@ -9,6 +9,6 @@ public class NaeonUniverse : ModuleRules
 		// Every file compiles alone: a missing include shows up here and not after the next new file.
 		bUseUnity = false;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "NaeonCore" });
-		PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
+		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "RenderCore", "RHI" });
 	}
 }

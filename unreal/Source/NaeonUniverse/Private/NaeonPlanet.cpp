@@ -267,6 +267,48 @@ void ANaeonPlanet::DropMesh(const Naeon::PatchId& Id)
 	}
 }
 
+void ANaeonPlanet::BeginLeave()
+{
+	Builds.Reset();
+	ReadyRoots.Reset();
+	TArray<uint64> Keys;
+	Meshes.GetKeys(Keys);
+	for (const uint64 Key : Keys)
+	{
+		TObjectPtr<UProceduralMeshComponent> Mesh;
+		if (Meshes.RemoveAndCopyValue(Key, Mesh) && Mesh)
+		{
+			Mesh->SetVisibility(false);
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			RetiredMeshes.Add(Mesh);
+		}
+	}
+	for (UProceduralMeshComponent* Mesh : FreeMeshes)
+	{
+		if (Mesh)
+		{
+			RetiredMeshes.Add(Mesh);
+		}
+	}
+	FreeMeshes.Reset();
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+}
+
+bool ANaeonPlanet::RetireLeave(int32& Budget)
+{
+	while (Budget > 0 && RetiredMeshes.Num() > 0)
+	{
+		UProceduralMeshComponent* Mesh = RetiredMeshes.Pop();
+		if (Mesh)
+		{
+			Mesh->DestroyComponent();
+		}
+		--Budget;
+	}
+	return RetiredMeshes.Num() == 0 && Meshes.Num() == 0;
+}
+
 void ANaeonPlanet::RetireMeshes()
 {
 	const int32 Last = FMath::Min(MaxRetirePerFrame, RetiredMeshes.Num());

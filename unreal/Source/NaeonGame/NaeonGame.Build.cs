@@ -9,6 +9,6 @@ public class NaeonGame : ModuleRules
 		// Every file compiles alone: a missing include shows up here and not after the next new file.
 		bUseUnity = false;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "EnhancedInput", "NaeonCore", "NaeonUniverse" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "InputCore", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "InputCore", "SlateCore", "ImageWriteQueue", "ImageWrapper" });
 	}
 }

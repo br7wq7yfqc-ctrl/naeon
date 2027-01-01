@@ -28,6 +28,7 @@ public:
 	void Sleep();
 	void Prime(const FTransform& Where);
 	void Wake(const FTransform& Where);
+	bool IsAwake() const { return bAwake; }
 	bool IsWarm() const { return PendingParts.Num() == 0 && bPartsQueued; }
 
 protected:

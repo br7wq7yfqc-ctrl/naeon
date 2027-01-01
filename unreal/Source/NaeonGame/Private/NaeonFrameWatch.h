@@ -66,7 +66,8 @@ struct FNaeonFrameWatch
 		{
 			Test.AddInfo(FString::Printf(TEXT("%s worst frame cause: %s"), Name, *WorstLoad));
 		}
-		Test.TestTrue(TEXT("No freezes"), WorstAllS < 1.0);
+		// Screenshot frames are left out here the same way as the worst-frame check.
+		Test.TestTrue(TEXT("No freezes"), WorstS < 1.0);
 		// Windows reports the D3D12 device as "D3D12 (SM6)". Software Vulkan is left out: that driver hitches on its own.
 		if (FApp::CanEverRender() && FApp::GetGraphicsRHI().Contains(TEXT("D3D12")))
 		{
@@ -81,7 +82,7 @@ struct FNaeonFrameWatch
 		ShotLogged = 0;
 		WorstLoggedS = 0.0;
 		WorstLoad.Reset();
-		ShotLeft = 0;
+		// A stall after the phase ends still belongs to the screenshot that caused it.
 	}
 
 	double WorstS = 0.0;

@@ -7,7 +7,9 @@
 #include "NaeonSky.h"
 #include "NaeonUniverseLog.h"
 
+#include "DynamicRHI.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -15,10 +17,16 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PipelineStateCache.h"
 #include "ProceduralMeshComponent.h"
+#include "RenderTimer.h"
+#include "Serialization/AsyncPackageLoader.h"
 #include "Stats/Stats.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectGlobals.h"
 #include "WorldPartition/WorldPartition.h"
 
 #include <string>
@@ -60,6 +68,7 @@ UNaeonUniverseSubsystem::~UNaeonUniverseSubsystem() = default;
 void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	BindFrameScopes();
 
 	// Here and not in OnWorldBeginPlay: players are spawned in between and need the system to find their place.
 	Naeon::SystemDef Def;
@@ -69,9 +78,55 @@ void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 }
 
+void UNaeonUniverseSubsystem::Deinitialize()
+{
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGcHandle);
+	FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().Remove(PostGcHandle);
+	FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
+	Super::Deinitialize();
+}
+
 bool UNaeonUniverseSubsystem::ReadSystem(const FString& Id, Naeon::SystemDef& Out) const
 {
 	return ReadSystemFile(Id, Out);
+}
+
+void UNaeonUniverseSubsystem::BindFrameScopes()
+{
+	PreGcHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([this]() {
+		GcStartedS = FPlatformTime::Seconds();
+	});
+	PostGcHandle = FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().AddLambda([this]() {
+		if (GcStartedS > 0.0)
+		{
+			NoteFrameCost(TEXT("gc"), 1000.0 * (FPlatformTime::Seconds() - GcStartedS));
+			GcStartedS = 0.0;
+		}
+	});
+	EndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([this]() {
+		NoteEngineFrame();
+	});
+}
+
+void UNaeonUniverseSubsystem::NoteEngineFrame()
+{
+	// These globals describe the frame that just drew. The test reads them with that frame's delta.
+	NoteFrameCost(TEXT("game"), FPlatformTime::ToMilliseconds(GGameThreadTime));
+	NoteFrameCost(TEXT("draw"), FPlatformTime::ToMilliseconds(GRenderThreadTime));
+	NoteFrameCost(TEXT("gpu"), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+	NoteFrameCost(TEXT("rhi"), FPlatformTime::ToMilliseconds(GRHIThreadTime));
+	NoteFrameCost(TEXT("gamewait"), FPlatformTime::ToMilliseconds(GGameThreadWaitTime));
+	NoteFrameCost(TEXT("drawwait"), FPlatformTime::ToMilliseconds(GRenderThreadWaitTime));
+	NoteFrameCost(TEXT("pso"), static_cast<double>(PipelineStateCache::NumActivePrecacheRequests() + PipelineStateCache::GetNumActivePipelinePrecompileTasks()));
+	// Flush time is reset before OnEndFrame, so Tick and the test copy it while the frame is still open.
+	if (IsAsyncLoading && IsAsyncLoading())
+	{
+		NoteFrameCost(TEXT("loading"), 1.0);
+	}
+	LastFrameCosts = FrameCosts;
+	LastFlushMs = FlushSeenMs;
+	FrameCosts.Reset();
+	FlushSeenMs = 0.0;
 }
 
 void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
@@ -94,6 +149,7 @@ void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
 
 void UNaeonUniverseSubsystem::SpawnSystem()
 {
+	const double Started = FPlatformTime::Seconds();
 	UWorld& World = *GetWorld();
 	const bool bPrepared = Prepare && Prepare->System && Prepare->Id.Equals(UTF8_TO_TCHAR(System->Def().Id.c_str()), ESearchCase::CaseSensitive);
 	const int32 BodyCount = static_cast<int32>(System->Bodies().size());
@@ -128,15 +184,19 @@ void UNaeonUniverseSubsystem::SpawnSystem()
 		Gate->Init(System->Def().Gates[static_cast<std::size_t>(Index)]);
 		Gates.Add(Gate);
 	}
+	NoteFrameCost(TEXT("spawn"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }
 
 void UNaeonUniverseSubsystem::ClearSystem()
 {
+	const double Started = FPlatformTime::Seconds();
 	for (ANaeonLocation* Location : Locations)
 	{
 		if (Location)
 		{
-			Location->Destroy();
+			Location->SetActorHiddenInGame(true);
+			Location->SetActorTickEnabled(false);
+			LeavingActors.Add(Location);
 		}
 	}
 	Locations.Reset();
@@ -144,7 +204,8 @@ void UNaeonUniverseSubsystem::ClearSystem()
 	{
 		if (Planet)
 		{
-			Planet->Destroy();
+			Planet->BeginLeave();
+			LeavingPlanets.Add(Planet);
 		}
 	}
 	Planets.Reset();
@@ -152,11 +213,46 @@ void UNaeonUniverseSubsystem::ClearSystem()
 	{
 		if (Gate)
 		{
-			Gate->Destroy();
+			Gate->SetActorHiddenInGame(true);
+			Gate->SetActorTickEnabled(false);
+			LeavingActors.Add(Gate);
 		}
 	}
 	Gates.Reset();
 	Streamer = Naeon::LocationStreamer();
+	NoteFrameCost(TEXT("drop"), 1000.0 * (FPlatformTime::Seconds() - Started));
+}
+
+void UNaeonUniverseSubsystem::TickLeave()
+{
+	if (LeavingPlanets.Num() == 0 && LeavingActors.Num() == 0)
+	{
+		return;
+	}
+	const double Started = FPlatformTime::Seconds();
+	int32 Budget = 4;
+	for (int32 Index = 0; Index < LeavingPlanets.Num() && Budget > 0;)
+	{
+		ANaeonPlanet* Planet = LeavingPlanets[Index];
+		if (!Planet || Planet->RetireLeave(Budget))
+		{
+			if (Planet)
+			{
+				Planet->Destroy();
+			}
+			LeavingPlanets.RemoveAt(Index);
+			continue;
+		}
+		++Index;
+	}
+	if (Budget > 0 && LeavingPlanets.Num() == 0 && LeavingActors.Num() > 0)
+	{
+		if (AActor* Actor = LeavingActors.Pop())
+		{
+			Actor->Destroy();
+		}
+	}
+	NoteFrameCost(TEXT("drop"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }
 
 bool UNaeonUniverseSubsystem::HasSystemFile(const FString& Id) const
@@ -200,6 +296,10 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGat
 	System = bPrepared ? Prepare->System : Built;
 	SpawnSystem();
 	ArrivalFrames = 8;
+	if (GEngine)
+	{
+		GEngine->DelayGarbageCollection();
+	}
 	if (Sky)
 	{
 		Sky->ForgetBody();
@@ -221,7 +321,15 @@ void UNaeonUniverseSubsystem::Tick(float DeltaS)
 		return;
 	}
 	const double Started = FPlatformTime::Seconds();
+	FlushSeenMs = FMath::Max(FlushSeenMs, 1000.0 * GFlushAsyncLoadingTime);
+	TickLeave();
+	if (GEngine && (ArrivalFrames > 0 || LeavingPlanets.Num() > 0 || LeavingActors.Num() > 0))
+	{
+		GEngine->DelayGarbageCollection();
+	}
+	const double PrepareStarted = FPlatformTime::Seconds();
 	TickPrepare();
+	NoteFrameCost(TEXT("prepare"), 1000.0 * (FPlatformTime::Seconds() - PrepareStarted));
 
 	const std::vector<Naeon::Viewer> Viewers = CollectViewers();
 	const double PlanetsStarted = FPlatformTime::Seconds();
@@ -303,11 +411,21 @@ FString UNaeonUniverseSubsystem::DescribeLoad() const
 		{
 			++Actors;
 			Ticking += It->PrimaryActorTick.IsTickFunctionEnabled() ? 1 : 0;
-			PlanetsAlive += It->IsA<ANaeonPlanet>() && !It->IsActorBeingDestroyed() ? 1 : 0;
-			GatesAlive += It->IsA<ANaeonGate>() && !It->IsActorBeingDestroyed() ? 1 : 0;
-			LocationsAlive += It->IsA<ANaeonLocation>() && !It->IsActorBeingDestroyed() ? 1 : 0;
 		}
 	}
+	for (const ANaeonPlanet* Planet : Planets)
+	{
+		PlanetsAlive += Planet && !Planet->IsActorBeingDestroyed() ? 1 : 0;
+	}
+	for (const ANaeonGate* Gate : Gates)
+	{
+		GatesAlive += Gate && !Gate->IsActorBeingDestroyed() ? 1 : 0;
+	}
+	for (const ANaeonLocation* Location : Locations)
+	{
+		LocationsAlive += Location && !Location->IsActorBeingDestroyed() ? 1 : 0;
+	}
+	const int32 Leaving = LeavingPlanets.Num() + LeavingActors.Num();
 	int32 Streaming = 0;
 	int32 StreamingLoaded = 0;
 	if (World)
@@ -324,9 +442,9 @@ FString UNaeonUniverseSubsystem::DescribeLoad() const
 	const TCHAR* Partition = World && World->GetWorldPartition() ? TEXT("world partition") : TEXT("no world partition");
 	const TCHAR* Air = Sky && Sky->IsAtmosphereVisible() ? TEXT("on") : TEXT("off");
 	return FString::Printf(
-		TEXT("%s: planets %d, gates %d, locations %d, meshes %d visible %d, builds %d, retired %d, upload %.1f ms, tick %.1f ms, atmosphere %s, actors %d, ticking %d, streamed levels %d/%d, %s"),
+		TEXT("%s: planets %d, gates %d, locations %d, meshes %d visible %d, builds %d, retired %d, upload %.1f ms, tick %.1f ms, atmosphere %s, actors %d, ticking %d, leaving %d, streamed levels %d/%d, %s"),
 		*FString(UTF8_TO_TCHAR(System->Def().Id.c_str())), PlanetsAlive, GatesAlive, LocationsAlive,
-		Meshes, Visible, Builds, Retired, UploadMs, LastTickMs, Air, Actors, Ticking, StreamingLoaded, Streaming, Partition);
+		Meshes, Visible, Builds, Retired, UploadMs, LastTickMs, Air, Actors, Ticking, Leaving, StreamingLoaded, Streaming, Partition);
 }
 
 TStatId UNaeonUniverseSubsystem::GetStatId() const
@@ -382,7 +500,9 @@ void UNaeonUniverseSubsystem::StreamLocations(const std::vector<Naeon::Viewer>& 
 	{
 		const Naeon::StarSystem::Anchor& Anchor = System->Anchors()[Index];
 		const FTransform Transform(NaeonUnits::ToQuat(Anchor.Frame), ToWorld(Anchor.Position));
+		const double SpawnStarted = FPlatformTime::Seconds();
 		ANaeonLocation* Location = GetWorld()->SpawnActor<ANaeonLocation>(ANaeonLocation::StaticClass(), Transform);
+		NoteFrameCost(TEXT("spawn"), 1000.0 * (FPlatformTime::Seconds() - SpawnStarted));
 		Location->Init(*System, Index);
 		Locations[Index] = Location;
 		UE_LOG(LogNaeonUniverse, Log, TEXT("%s is in memory"), UTF8_TO_TCHAR(System->Def().Locations[Index].Id.c_str()));
@@ -506,16 +626,20 @@ void UNaeonUniverseSubsystem::NoteFrameCost(const TCHAR* Scope, double Ms)
 
 void UNaeonUniverseSubsystem::ClearFrameCosts()
 {
-	FrameCosts.Reset();
+	// The finished frame is kept by OnEndFrame. Clearing here would drop the scopes the test still has to read.
 }
 
 FString UNaeonUniverseSubsystem::DescribeFrame() const
 {
-	static const TCHAR* Order[] = {TEXT("swap"), TEXT("layer"), TEXT("ship"), TEXT("walk"), TEXT("planets"), TEXT("upload"), TEXT("stream"), TEXT("sky"), TEXT("universe")};
+	FlushSeenMs = FMath::Max(FlushSeenMs, 1000.0 * GFlushAsyncLoadingTime);
+	static const TCHAR* Order[] = {
+		TEXT("swap"), TEXT("drop"), TEXT("spawn"), TEXT("prepare"), TEXT("layer"), TEXT("ship"), TEXT("walk"),
+		TEXT("planets"), TEXT("upload"), TEXT("stream"), TEXT("sky"), TEXT("universe"), TEXT("gc"),
+		TEXT("game"), TEXT("draw"), TEXT("gpu"), TEXT("rhi"), TEXT("gamewait"), TEXT("drawwait"), TEXT("pso"), TEXT("loading")};
 	FString Line;
 	for (const TCHAR* Scope : Order)
 	{
-		if (const double* Ms = FrameCosts.Find(FName(Scope)))
+		if (const double* Ms = LastFrameCosts.Find(FName(Scope)))
 		{
 			if (!Line.IsEmpty())
 			{
@@ -523,6 +647,18 @@ FString UNaeonUniverseSubsystem::DescribeFrame() const
 			}
 			Line += FString::Printf(TEXT("%s %.1f"), Scope, *Ms);
 		}
+	}
+	if (LastFlushMs > 0.0)
+	{
+		if (!Line.IsEmpty())
+		{
+			Line += TEXT(", ");
+		}
+		Line += FString::Printf(TEXT("load %.1f"), LastFlushMs);
+	}
+	else if (LastFrameCosts.Contains(FName(TEXT("game"))))
+	{
+		Line += TEXT(", load 0.0");
 	}
 	return Line.IsEmpty() ? TEXT("no timed scope") : Line;
 }
