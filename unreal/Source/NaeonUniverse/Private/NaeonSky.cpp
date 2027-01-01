@@ -1,0 +1,139 @@
+#include "NaeonSky.h"
+
+#include "NaeonUniverseSubsystem.h"
+#include "NaeonUnits.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/LineBatchComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Math/RandomStream.h"
+
+namespace
+{
+// Stays inside the Large World Coordinates range from any point of a system.
+constexpr double BackgroundDistanceCm = 3.0e11;
+constexpr int32 BackgroundStarCount = 900;
+// From this far the rim of an atmosphere is about two pixels wide, so switching it on is not noticeable.
+constexpr double AtmosphereRangeInRadii = 50.0;
+// Scale heights of the Earth relative to its 60 km atmosphere, the engine defaults.
+constexpr double RayleighShare = 8.0 / 60.0;
+constexpr double MieShare = 1.2 / 60.0;
+}
+
+ANaeonSky::ANaeonSky()
+{
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+
+	StarLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("StarLight"));
+	StarLight->SetupAttachment(Root);
+	StarLight->SetMobility(EComponentMobility::Movable);
+	StarLight->SetIntensity(8.0f);
+	StarLight->SetUseTemperature(true);
+	StarLight->SetAtmosphereSunLight(true);
+	// Needed for views from space: every pixel gets its own path through the atmosphere.
+	StarLight->bPerPixelAtmosphereTransmittance = true;
+
+	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
+	SkyLight->SetupAttachment(Root);
+	SkyLight->SetMobility(EComponentMobility::Movable);
+	SkyLight->bRealTimeCapture = true;
+	// "Lower" means world -Z, which is an arbitrary side of a globe.
+	SkyLight->bLowerHemisphereIsBlack = false;
+
+	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
+	Atmosphere->SetupAttachment(Root);
+	Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
+	Atmosphere->SetVisibility(false);
+
+	Background = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Background"));
+	Background->SetupAttachment(Root);
+
+	FRandomStream Random(1);
+	for (int32 Index = 0; Index < BackgroundStarCount; ++Index)
+	{
+		const float Brightness = FMath::Pow(Random.FRand(), 3.0f);
+		FBackgroundStar& Star = BackgroundStars.AddDefaulted_GetRef();
+		Star.Direction = Random.VRand();
+		Star.SizePx = 1.0f + 2.0f * Brightness;
+		Star.Color = FMath::Lerp(FLinearColor(1.0f, 0.8f, 0.6f), FLinearColor(0.7f, 0.85f, 1.0f), Random.FRand()) * (0.15f + Brightness);
+	}
+}
+
+void ANaeonSky::Follow(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec3& Viewer)
+{
+	const Naeon::StarSystem& System = Universe.GetSystem();
+	const Naeon::StarDef& Star = System.Def().Star;
+	const FVector Eye = Universe.ToWorld(Viewer);
+	const FVector FromStar = Eye - Universe.ToWorld({});
+	AimStarLight(Star, FromStar);
+
+	const Naeon::Surroundings Place = System.Survey(Viewer);
+	bool bSeeBackground = true;
+	if (Place.Body >= 0)
+	{
+		WrapAtmosphere(Universe, Viewer, Place.Body);
+		// Daylight in the air hides the stars.
+		const double StarElevation = -(FromStar.GetSafeNormal() | NaeonUnits::ToVector(Place.Up));
+		bSeeBackground = Place.AltitudeM > 0.7 * System.Bodies()[Place.Body].Def.AtmosphereM || StarElevation < -0.12;
+	}
+	Background->SetVisibility(bSeeBackground);
+	if (bSeeBackground)
+	{
+		DrawBackground(Star, Eye, FromStar);
+	}
+}
+
+void ANaeonSky::AimStarLight(const Naeon::StarDef& Star, const FVector& FromStar)
+{
+	// Tiny turns, about 0.01 degree, are skipped: every one of them would throw away cached shadows.
+	constexpr double MinTurn = 0.0002;
+	const FVector Direction = FromStar.GetSafeNormal();
+	if (FVector::Dist(Direction, LightDirection) > MinTurn)
+	{
+		LightDirection = Direction;
+		StarLight->SetWorldRotation(Direction.Rotation());
+		StarLight->SetTemperature(static_cast<float>(Star.TemperatureK));
+		StarLight->SetLightSourceAngle(static_cast<float>(2.0 * FMath::RadiansToDegrees(FMath::Atan(Star.RadiusM * NaeonUnits::CmPerM / FromStar.Size()))));
+	}
+}
+
+void ANaeonSky::WrapAtmosphere(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec3& Viewer, int32 Body)
+{
+	const Naeon::StarSystem::Body& Nearest = Universe.GetSystem().Bodies()[Body];
+	const bool bWanted = Nearest.Def.AtmosphereM > 0.0 && Naeon::Distance(Viewer, Nearest.Position) < AtmosphereRangeInRadii * Nearest.Def.RadiusM;
+	if (bWanted && AtmosphereBody != Body)
+	{
+		AtmosphereBody = Body;
+		const double HeightKm = Nearest.Def.AtmosphereM / 1000.0;
+		Atmosphere->SetWorldLocation(Universe.ToWorld(Nearest.Position));
+		Atmosphere->SetBottomRadius(static_cast<float>(Nearest.Def.RadiusM / 1000.0));
+		Atmosphere->SetAtmosphereHeight(static_cast<float>(HeightKm));
+		Atmosphere->SetRayleighExponentialDistribution(static_cast<float>(RayleighShare * HeightKm));
+		Atmosphere->SetMieExponentialDistribution(static_cast<float>(MieShare * HeightKm));
+	}
+	if (Atmosphere->GetVisibleFlag() != bWanted)
+	{
+		Atmosphere->SetVisibility(bWanted);
+	}
+}
+
+void ANaeonSky::DrawBackground(const Naeon::StarDef& Star, const FVector& Eye, const FVector& FromStar)
+{
+	if (FVector::Dist(Eye, BackgroundCenter) < 0.0005 * BackgroundDistanceCm)
+	{
+		return;
+	}
+	BackgroundCenter = Eye;
+	Background->Flush();
+	// A positive life time would make the points expire.
+	constexpr float Forever = -1.0f;
+	for (const FBackgroundStar& Point : BackgroundStars)
+	{
+		Background->DrawPoint(Eye + Point.Direction * BackgroundDistanceCm, Point.Color, Point.SizePx, SDPG_World, Forever);
+	}
+	// The star of the system: the width of its disc on a 1920 pixel screen with a 90 degree view.
+	const double DiscPx = FMath::Max(4.0, 1920.0 * Star.RadiusM * NaeonUnits::CmPerM / FromStar.Size());
+	Background->DrawPoint(Eye - FromStar.GetSafeNormal() * BackgroundDistanceCm, FLinearColor(20.0f, 17.0f, 13.0f), static_cast<float>(DiscPx), SDPG_World, Forever);
+}

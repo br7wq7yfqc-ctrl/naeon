@@ -1,0 +1,69 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "NaeonCore/PlanetLod.h"
+#include "NaeonCore/StarSystem.h"
+#include "Tasks/Task.h"
+
+#include "NaeonPlanet.generated.h"
+
+class UMaterialInstanceDynamic;
+class UNaeonGraybox;
+class UProceduralMeshComponent;
+
+// Ground of one body: turns the decisions of Naeon::PlanetLod into mesh components. Geometry is computed on worker
+// threads, the game thread only hands it over.
+UCLASS(NotPlaceable, Transient)
+class ANaeonPlanet : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ANaeonPlanet();
+
+	void Init(const TSharedRef<const Naeon::StarSystem>& InSystem, int32 InBody);
+	void UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers);
+
+	bool IsGroundReady(const Naeon::Vec3& UnitDirection) const;
+
+private:
+	struct FGeometry
+	{
+		FVector CenterCm = FVector::ZeroVector;
+		TArray<FVector> Positions;
+		TArray<FVector> Normals;
+	};
+
+	struct FBuild
+	{
+		Naeon::PatchId Id;
+		UE::Tasks::TTask<FGeometry> Task;
+	};
+
+	static FGeometry BuildGeometry(const Naeon::Terrain& Ground, const Naeon::PatchId& Id);
+
+	const Naeon::Terrain& GetGround() const { return System->Bodies()[Body].Ground; }
+	bool IsSolid(const Naeon::PatchId& Id) const { return Id.Level + 1 >= Lod->MaxLevel(); }
+
+	void AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry);
+	void ShowMesh(const Naeon::PatchId& Id, bool bVisible);
+	void DropMesh(const Naeon::PatchId& Id);
+
+	TSharedPtr<const Naeon::StarSystem> System;
+	int32 Body = 0;
+	TUniquePtr<Naeon::PlanetLod> Lod;
+	TArray<int32> Triangles;
+	TArray<FBuild> Builds;
+
+	UPROPERTY()
+	TObjectPtr<UNaeonGraybox> Graybox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> Material;
+
+	UPROPERTY(Transient)
+	TMap<uint64, TObjectPtr<UProceduralMeshComponent>> Meshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> FreeMeshes;
+};

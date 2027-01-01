@@ -1,0 +1,216 @@
+#include "NaeonShip.h"
+
+#include "NaeonCore/Frames.h"
+#include "NaeonGraybox.h"
+#include "NaeonInput.h"
+#include "NaeonPlayerController.h"
+#include "NaeonUniverseSubsystem.h"
+#include "NaeonUnits.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/SphereComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "EnhancedInputComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "InputActionValue.h"
+
+ANaeonShip::ANaeonShip()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	// Smaller than the gear height, so the hull never touches the ground that the flight model lands on.
+	USphereComponent* Hull = CreateDefaultSubobject<USphereComponent>(TEXT("Hull"));
+	Hull->InitSphereRadius(150.0f);
+	Hull->SetCollisionProfileName(UCollisionProfile::Pawn_ProfileName);
+	SetRootComponent(Hull);
+
+	Graybox = CreateDefaultSubobject<UNaeonGraybox>(TEXT("Graybox"));
+	Graybox->SetupAttachment(Hull);
+	Graybox->SetSolid(false);
+
+	Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
+	Boom->SetupAttachment(Hull);
+	Boom->SetUsingAbsoluteRotation(true);
+	Boom->bDoCollisionTest = false;
+	Boom->TargetArmLength = 2600.0f;
+	Boom->SocketOffset = FVector(0.0, 0.0, 600.0);
+	UCameraComponent* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(Boom, USpringArmComponent::SocketName);
+}
+
+void ANaeonShip::BeginPlay()
+{
+	Super::BeginPlay();
+	Flight.Position = GetWorld()->GetSubsystem<UNaeonUniverseSubsystem>()->ToSystem(GetActorLocation());
+	View = GetActorQuat();
+	Boom->SetWorldRotation(View);
+
+	const FLinearColor Plating(0.20f, 0.22f, 0.25f);
+	const FLinearColor Dark(0.05f, 0.055f, 0.06f);
+	const FLinearColor Accent(0.05f, 0.45f, 0.60f);
+	const FRotator AlongHull(-90.0, 0.0, 0.0);
+	Graybox->AddPart(ENaeonShape::Cube, FVector(0.0, 0.0, 0.0), FVector(11.0, 2.6, 1.8), Plating);
+	Graybox->AddPart(ENaeonShape::Cone, FVector(7.2, 0.0, 0.0), FVector(1.8, 2.6, 3.4), Plating, AlongHull);
+	Graybox->AddPart(ENaeonShape::Sphere, FVector(3.6, 0.0, 0.9), FVector(3.0, 1.5, 1.1), Dark);
+	Graybox->AddPart(ENaeonShape::Cube, FVector(-2.5, 0.0, 0.2), FVector(4.5, 12.0, 0.35), Plating);
+	Graybox->AddPart(ENaeonShape::Cylinder, FVector(3.5, 0.0, -1.6), FVector(0.3, 0.3, 1.8), Dark);
+	for (const double Side : {-1.0, 1.0})
+	{
+		Graybox->AddPart(ENaeonShape::Cube, FVector(-4.8, Side * 4.5, 1.2), FVector(2.2, 0.3, 2.0), Accent);
+		Graybox->AddPart(ENaeonShape::Cylinder, FVector(-5.8, Side * 1.9, 0.0), FVector(1.5, 1.5, 3.0), Dark, AlongHull);
+		Graybox->AddPart(ENaeonShape::Cylinder, FVector(-3.0, Side * 2.2, -1.6), FVector(0.3, 0.3, 1.8), Dark);
+	}
+}
+
+void ANaeonShip::SetupPlayerInputComponent(UInputComponent* Component)
+{
+	Super::SetupPlayerInputComponent(Component);
+	const UNaeonInput& Input = CastChecked<ANaeonPlayerController>(Controller)->GetInput();
+	UEnhancedInputComponent* Actions = CastChecked<UEnhancedInputComponent>(Component);
+	Actions->BindActionValue(Input.Move);
+	Actions->BindActionValue(Input.Look);
+	Actions->BindActionValue(Input.Roll);
+	Actions->BindAction(Input.Move, ETriggerEvent::Started, this, &ANaeonShip::TakeControls);
+	Actions->BindAction(Input.Tier, ETriggerEvent::Started, this, &ANaeonShip::SelectTier);
+	Actions->BindAction(Input.Autopilot, ETriggerEvent::Started, this, &ANaeonShip::ToggleAutopilot);
+}
+
+void ANaeonShip::Tick(float DeltaS)
+{
+	Super::Tick(DeltaS);
+	ANaeonPlayerController* Pilot = GetController<ANaeonPlayerController>();
+	if (!Pilot)
+	{
+		return;
+	}
+	const Naeon::StarSystem& System = Pilot->GetUniverse().GetSystem();
+	const Naeon::Vec3 Up = System.Survey(Flight.Position).Up;
+	const Naeon::FlightCommand Command = bAutopilot ? FollowAutopilot(*Pilot, Up, DeltaS) : ReadControls(*Pilot, Up, DeltaS);
+	if (!Flight.bLanded)
+	{
+		Naeon::StepFlight(Flight, Command, System, Tuning, DeltaS);
+		MoveHull(*Pilot);
+		if (Flight.bGroundContact && Naeon::Dot(Command.Direction, Up) <= 0.0)
+		{
+			if (const Naeon::Refusal Refusal = Naeon::TryLand(Flight, System, Tuning))
+			{
+				Pilot->ShowRefusal(Refusal);
+			}
+			bAutopilot &= !Flight.bLanded;
+		}
+	}
+	Pose(Up, DeltaS);
+}
+
+FVector ANaeonShip::GetVelocity() const
+{
+	return NaeonUnits::ToCm(Flight.Velocity);
+}
+
+Naeon::FlightCommand ANaeonShip::ReadControls(const ANaeonPlayerController& Pilot, const Naeon::Vec3& Up, float DeltaS)
+{
+	const UEnhancedInputComponent* Actions = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!Actions)
+	{
+		return {};
+	}
+	const UNaeonInput& Input = Pilot.GetInput();
+	const FVector Move = Actions->GetBoundActionValue(Input.Move).Get<FVector>();
+	const FVector2D Look = Actions->GetBoundActionValue(Input.Look).Get<FVector2D>();
+	if (Flight.bLanded && Move.Z > 0.0)
+	{
+		Naeon::TakeOff(Flight);
+	}
+
+	FQuat Frame;
+	if (IsLevel())
+	{
+		LookLevel(Up, Look.X, Look.Y);
+		Frame = NaeonUnits::LookAlong(NaeonUnits::ToVector(LevelView.Forward), NaeonUnits::ToVector(Up));
+	}
+	else
+	{
+		constexpr double RollDegPerS = 60.0;
+		const double Roll = Actions->GetBoundActionValue(Input.Roll).Get<float>() * RollDegPerS * DeltaS;
+		LookFree(View * FRotator(Look.Y, Look.X, Roll).Quaternion(), Up);
+		Frame = View;
+	}
+	return {NaeonUnits::ToVec3(Frame.RotateVector(Move)), FMath::Min(1.0, Move.Size())};
+}
+
+Naeon::FlightCommand ANaeonShip::FollowAutopilot(const ANaeonPlayerController& Pilot, const Naeon::Vec3& Up, float DeltaS)
+{
+	if (Flight.bLanded)
+	{
+		Naeon::TakeOff(Flight);
+	}
+	const Naeon::AutopilotOrder Order = Naeon::FlyToLocation(Flight, Pilot.GetUniverse().GetSystem(), Pilot.GetDestination(), Tuning);
+	Flight.Tier = Order.Tier;
+	if (IsLevel())
+	{
+		constexpr double PadPitchDeg = -35.0;
+		LookLevel(Up, 0.0, (PadPitchDeg - LevelView.PitchDeg) * FMath::Min(1.0f, DeltaS));
+	}
+	else
+	{
+		// The horizon is a reference only while it is not at the nose or at the tail.
+		const FVector Ahead = NaeonUnits::ToVector(Order.Command.Direction).GetSafeNormal();
+		const FVector Horizon = FVector::VectorPlaneProject(NaeonUnits::ToVector(Up), Ahead);
+		const FQuat Wanted = NaeonUnits::LookAlong(Ahead, Horizon.Size() > 0.2 ? Horizon : View.GetUpVector());
+		LookFree(FMath::QInterpTo(View, Wanted, DeltaS, 1.5f), Up);
+	}
+	return Order.Command;
+}
+
+void ANaeonShip::MoveHull(const ANaeonPlayerController& Pilot)
+{
+	// At higher speeds there is nothing to hit, and a sweep would be kilometres long.
+	const bool bSweep = Naeon::Length(Flight.Velocity) < 2.0 * Tuning.ScmMaxMs;
+	FHitResult Hit;
+	SetActorLocation(Pilot.GetUniverse().ToWorld(Flight.Position), bSweep, &Hit, bSweep ? ETeleportType::None : ETeleportType::TeleportPhysics);
+	if (Hit.bBlockingHit)
+	{
+		const Naeon::Vec3 Normal = NaeonUnits::ToVec3(Hit.ImpactNormal);
+		Flight.Position = Pilot.GetUniverse().ToSystem(GetActorLocation());
+		Flight.Velocity += Normal * FMath::Max(0.0, -Naeon::Dot(Flight.Velocity, Normal));
+	}
+}
+
+void ANaeonShip::Pose(const Naeon::Vec3& Up, float DeltaS)
+{
+	const FQuat Wanted = IsLevel() ? NaeonUnits::LookAlong(NaeonUnits::ToVector(LevelView.Forward), NaeonUnits::ToVector(Up)) : View;
+	SetActorRotation(FMath::QInterpTo(GetActorQuat(), Wanted, DeltaS, 4.0f));
+	Boom->SetWorldRotation(FMath::QInterpTo(Boom->GetComponentQuat(), View, DeltaS, 12.0f));
+}
+
+void ANaeonShip::LookLevel(const Naeon::Vec3& Up, double TurnDeg, double TiltDeg)
+{
+	LevelView.Update(Up, TurnDeg, TiltDeg);
+	View = NaeonUnits::LookAlong(NaeonUnits::ToVector(LevelView.LookDirection(Up)), NaeonUnits::ToVector(Up));
+}
+
+void ANaeonShip::LookFree(const FQuat& NewView, const Naeon::Vec3& Up)
+{
+	View = NewView.GetNormalized();
+	LevelView.Forward = NaeonUnits::ToVec3(View.GetForwardVector());
+	LevelView.PitchDeg = 90.0 - Naeon::Degrees(Naeon::AngleBetween(LevelView.Forward, Up));
+}
+
+void ANaeonShip::SelectTier(const FInputActionValue& Value)
+{
+	ANaeonPlayerController* Pilot = GetController<ANaeonPlayerController>();
+	if (Flight.bLanded || !Pilot)
+	{
+		return;
+	}
+	const Naeon::TravelTier Tier = static_cast<Naeon::TravelTier>(FMath::RoundToInt32(Value.Get<float>()) - 1);
+	if (const Naeon::Refusal Refusal = Naeon::CheckTier(Tier, Pilot->GetUniverse().GetSystem().Survey(Flight.Position), Tuning))
+	{
+		Pilot->ShowRefusal(Refusal);
+		return;
+	}
+	Flight.Tier = Tier;
+	bAutopilot = false;
+}

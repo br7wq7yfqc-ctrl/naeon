@@ -1,0 +1,54 @@
+#pragma once
+
+#include "GameFramework/PlayerController.h"
+#include "NaeonCore/Flight.h"
+
+#include "NaeonPlayerController.generated.h"
+
+class UNaeonInput;
+class UNaeonUniverseSubsystem;
+
+// The player between pawns: keys shared by all layers, the destination and the requests to the server.
+UCLASS()
+class NAEONGAME_API ANaeonPlayerController : public APlayerController
+{
+	GENERATED_BODY()
+
+public:
+	const UNaeonInput& GetInput() const { return *Input; }
+	const UNaeonUniverseSubsystem& GetUniverse() const;
+
+	// Index of a location in the system file, -1 when the system has none.
+	int32 GetDestination() const { return Destination; }
+	void SetDestination(int32 Location) { Destination = Location; }
+
+	// The answer is a new pawn or a refusal on the screen.
+	void RequestLayer(FName Layer) { ServerRequestLayer(Layer); }
+
+	void ShowRefusal(const Naeon::Refusal& Refusal);
+	// Code is None when there is nothing to show.
+	Naeon::Refusal GetRefusalOnScreen() const;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
+	virtual void UpdateRotation(float DeltaS) override;
+	virtual void AutoManageActiveCameraTarget(AActor* Target) override;
+
+private:
+	UFUNCTION(Server, Reliable)
+	void ServerRequestLayer(FName Layer);
+
+	UFUNCTION(Client, Reliable)
+	void ClientRefuse(uint8 Code, double Actual, double Required);
+
+	void ChangeLayer();
+	void SelectNextDestination();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNaeonInput> Input;
+
+	int32 Destination = INDEX_NONE;
+	Naeon::Refusal LastRefusal;
+	double LastRefusalTime = 0.0;
+};
