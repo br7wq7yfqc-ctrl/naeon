@@ -9,7 +9,16 @@
 **Локальный сетап:** [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md)  
 **Handoff:** [docs/HANDOFF.md](docs/HANDOFF.md)
 
-## Быстрый старт (Godot 4.7.2)
+## Unreal Engine 5
+
+По решению от 14.12.2026 игра делается заново на Unreal Engine 5.9. Проект лежит в `unreal/`.
+
+- [Архитектурный план и этапы](docs/ue5/ARCHITECTURE.md)
+- [Установка и запуск](docs/ue5/SETUP.md)
+
+## Прежний прототип (Godot 4.7.2)
+
+Не развивается, в новую версию не переносится.
 
 ```bash
 git clone https://github.com/br7wq7yfqc-ctrl/naeon.git
@@ -35,7 +44,8 @@ P0.6 на RTX 3090 (17 Aug 2026): OPEN SPACE — посадка / EVA / взлё
 
 ```
 naeon/
-├── godot/                  # Godot 4.7.2 проект
+├── unreal/                 # Проект на Unreal Engine 5.9
+├── godot/                  # Прежний прототип на Godot 4.7.2
 ├── assets/                 # Тяжёлые ассеты (gitignore)
 ├── pipeline/               # Tripo → Blender → dual-theme
 ├── docs/                   # Документация + handoff

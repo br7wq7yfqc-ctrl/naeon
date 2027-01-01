@@ -195,7 +195,7 @@ Tokens for complex generation. **Нет pay-to-win.**
 
 ## 13. Технологический стек
 
-Godot 4.x + PostgreSQL + Redis + Yandex GPT + SpeechKit + open-source STT/TTS/LLM + modular systems.
+Unreal Engine 5.9 + PostgreSQL + Redis + Yandex GPT + SpeechKit + open-source STT/TTS/LLM + modular systems.
 
 ---
 
@@ -236,4 +236,4 @@ Local-first → Yandex Cloud.
 
 ---
 
-*Документ поддерживается командой разработки. Следующий шаг — детальный GDD по подсистемам и vertical slice в Godot.*
+*Документ поддерживается командой разработки. Следующий шаг — детальный GDD по подсистемам и vertical slice на Unreal Engine 5 (`docs/ue5/ARCHITECTURE.md`).*
