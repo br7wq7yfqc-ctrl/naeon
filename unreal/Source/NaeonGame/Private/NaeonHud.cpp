@@ -11,7 +11,8 @@
 
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
-#include "Styling/CoreStyle.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
 
 namespace
 {
@@ -120,8 +121,12 @@ void ANaeonHud::DrawDestination(const ANaeonPlayerController& Player, const APaw
 
 void ANaeonHud::Print(const FString& Line, double X, double Y, float Size, const FLinearColor& Color, bool bCentered)
 {
-	// The Slate font has Cyrillic, the default canvas font of the engine does not.
-	FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Line), FCoreStyle::GetDefaultFontStyle("Regular", Size), Color);
+	// The canvas draws a UFont. A Slate font has no UFont, and the canvas then skips the line without a word.
+	// Roboto falls back to Droid Sans, which has Cyrillic.
+	UFont* Font = GEngine->GetMediumFont();
+	const float Scale = Size / FMath::Max(1.0f, Font->GetMaxCharHeight());
+	FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Line), Font, Color);
+	Item.Scale = FVector2D(Scale, Scale);
 	Item.bCentreX = bCentered;
 	Item.EnableShadow(FLinearColor::Black);
 	Canvas->DrawItem(Item);

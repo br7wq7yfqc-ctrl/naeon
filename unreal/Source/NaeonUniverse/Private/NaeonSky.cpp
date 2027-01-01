@@ -32,13 +32,24 @@ ANaeonSky::ANaeonSky()
 	StarLight->SetIntensity(8.0f);
 	StarLight->SetUseTemperature(true);
 	StarLight->SetAtmosphereSunLight(true);
+	StarLight->SetForwardShadingPriority(1);
 	// Needed for views from space: every pixel gets its own path through the atmosphere.
 	StarLight->bPerPixelAtmosphereTransmittance = true;
+
+	FillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("FillLight"));
+	FillLight->SetupAttachment(Root);
+	FillLight->SetMobility(EComponentMobility::Movable);
+	FillLight->SetIntensity(2.5f);
+	FillLight->SetCastShadows(false);
+	FillLight->SetAtmosphereSunLight(false);
+	FillLight->SetForwardShadingPriority(0);
 
 	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
 	SkyLight->SetupAttachment(Root);
 	SkyLight->SetMobility(EComponentMobility::Movable);
-	SkyLight->bRealTimeCapture = true;
+	// Real-time capture needs a visible atmosphere. In open space the engine draws a warning instead, so capture waits.
+	SkyLight->bRealTimeCapture = false;
+	SkyLight->SetIntensity(1.0f);
 	// "Lower" means world -Z, which is an arbitrary side of a globe.
 	SkyLight->bLowerHemisphereIsBlack = false;
 
@@ -94,6 +105,7 @@ void ANaeonSky::AimStarLight(const Naeon::StarDef& Star, const FVector& FromStar
 	{
 		LightDirection = Direction;
 		StarLight->SetWorldRotation(Direction.Rotation());
+		FillLight->SetWorldRotation((-Direction).Rotation());
 		StarLight->SetTemperature(static_cast<float>(Star.TemperatureK));
 		StarLight->SetLightSourceAngle(static_cast<float>(2.0 * FMath::RadiansToDegrees(FMath::Atan(Star.RadiusM * NaeonUnits::CmPerM / FromStar.Size()))));
 	}
@@ -116,6 +128,7 @@ void ANaeonSky::WrapAtmosphere(const UNaeonUniverseSubsystem& Universe, const Na
 	if (Atmosphere->GetVisibleFlag() != bWanted)
 	{
 		Atmosphere->SetVisibility(bWanted);
+		SkyLight->SetRealTimeCapture(bWanted);
 	}
 }
 

@@ -38,6 +38,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDirectionalLightComponent> StarLight;
 
+	// Lights the side turned away from the star. The sky light stays black until the atmosphere is visible.
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> FillLight;
+
 	UPROPERTY()
 	TObjectPtr<USkyLightComponent> SkyLight;
 

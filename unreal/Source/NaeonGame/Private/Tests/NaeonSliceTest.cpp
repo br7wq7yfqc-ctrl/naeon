@@ -41,10 +41,6 @@ public:
 		{
 			return WaitForPlayer();
 		}
-		if (Test.HasAnyErrors())
-		{
-			return true;
-		}
 		const double Now = World->GetTimeSeconds();
 		const double Frame = Now - LastTime;
 		if (Frame <= 0.0)
@@ -221,7 +217,7 @@ private:
 		if (FApp::CanEverRender())
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Slice") / Name) + TEXT(".png");
-			FScreenshotRequest::RequestScreenshot(File, false, false, false, FIntRect(), true);
+			FScreenshotRequest::RequestScreenshot(File, true, false, false, FIntRect(), true);
 		}
 	}
 
