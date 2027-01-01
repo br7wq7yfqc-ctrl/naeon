@@ -3,7 +3,7 @@
 **Версия:** 2.4  
 **Дата:** 2026-08-22  
 **Основа:** CONCEPT.md v1.3  
-**Движок:** Godot 4.7.2
+**Движок:** с 14.12.2026 — Unreal Engine 5.9, этапы описаны в `docs/ue5/ARCHITECTURE.md`. План ниже относится к прежнему прототипу на Godot 4.7.2.  
 **Принцип:** Local-first → Vertical Slices → Iterative Multiplayer → Platform + AI + Educational Systems  
 **SC → NAEON (роли, не клон):** `docs/design/SC_FEATURE_MAP.md` · бар подхода OS-A…OS-H: `docs/design/OPEN_SPACE_SC_BENCHMARK.md` (OS-A…OS-H built; harness ритуала. 60 FPS / 5 мин = 3090 human gate).  
 **Clash нативен; бар арены — Predecessor/Paragon, не Arena Commander:** `docs/design/ARENA_PREDECESSOR_BENCHMARK.md` (AR-A…AR-Z; код арены не вытесняет OS-A).  

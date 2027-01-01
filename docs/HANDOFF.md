@@ -51,7 +51,7 @@ Updated: 2026-08-07T23:03:47.555592+00:00
 
 ## Non-negotiables
 
-No P2W · soft Knowledge · Infection max 5 · story≠power · Tripo-first · no secrets · Godot 4 Mac+Windows · rules/25 · site_pin catalog · constructor templates only
+No P2W · soft Knowledge · Infection max 5 · story≠power · Tripo-first · no secrets · Unreal Engine 5.9 (`docs/ue5`), Mac+Windows · rules/25 · site_pin catalog · constructor templates only
 
 ---
 

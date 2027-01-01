@@ -1,7 +1,7 @@
 ---
 name: naeon-sequential-dev
 description: >
-  Sequential deepening of NAEON (Godot 4.7.2) mechanics, physics, and
+  Sequential deepening of NAEON (Unreal Engine 5) mechanics, physics, and
   approved design-to-Tripo pipeline. Use when the user says
   "naeon-sequential-dev", "дальше по плану", continue development,
   or when ingesting approved renders / orthogonal Tripo schemes.
@@ -13,6 +13,8 @@ Load with `naeon-holistic-economical`. Self-drive against CONCEPT + DEV_PLAN + S
 
 ## Mode
 
+- Since 14.12.2026 the game is built from scratch on Unreal Engine 5. The plan and its stages are in
+  `docs/ue5/ARCHITECTURE.md`. Godot scenes and the smoke below belong to the old prototype.
 - Deepen mechanics + physics + optimization. No checklist theater.
 - No DMG unless the owner asks.
 - Smoke after each patch (`OpenSpace` + `TestArena` headless).

@@ -8,7 +8,8 @@
 
 | Файл | Назначение |
 |------|------------|
-| `.github/workflows/ci.yml` | Основной CI: проверка секретов, .gitignore, Godot headless |
+| `.github/workflows/unreal.yml` | Ядро UE-проекта: сборка clang, gcc и MSVC, тесты; проверка `Naeon.ps1` на Windows |
+| `.github/workflows/ci.yml` | Проверка секретов, .gitignore, прежний прототип на Godot headless |
 | `.github/workflows/secret-scan.yml` | Дополнительное сканирование секретов (TruffleHog) |
 
 ### Что проверяется сейчас

@@ -4,6 +4,18 @@
 export.cfg
 export_presets.cfg
 
+# Unreal Engine 5
+/unreal/**/Binaries/
+/unreal/**/Intermediate/
+/unreal/DerivedDataCache/
+/unreal/Saved/
+/unreal/.vs/
+/unreal/*.sln
+/unreal/*.slnx
+/build/
+# Generated assets come from the bucket, docs/ue5/ARCHITECTURE.md
+/unreal/Content/Generated/
+
 # Imported assets
 .import/
 
