@@ -7,7 +7,8 @@
 **План разработки:** [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)  
 **Бар OPEN SPACE:** [docs/design/OPEN_SPACE_SC_BENCHMARK.md](docs/design/OPEN_SPACE_SC_BENCHMARK.md)  
 **Локальный сетап:** [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md)  
-**Handoff:** [docs/HANDOFF.md](docs/HANDOFF.md)
+**Handoff:** [docs/HANDOFF.md](docs/HANDOFF.md)  
+**Агентам:** [docs/agents/NAEON_AGENT_HANDOFF.md](docs/agents/NAEON_AGENT_HANDOFF.md)
 
 ## Unreal Engine 5
 
