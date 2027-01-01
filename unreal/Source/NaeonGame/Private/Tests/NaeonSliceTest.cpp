@@ -146,7 +146,7 @@ private:
 		// The capture is done. The PNG may still be writing on the image queue.
 		if (Shots.Contains(TEXT("6-neighbour")))
 		{
-			return !NaeonShot::Busy();
+			return !NaeonShot::Busy(Test);
 		}
 		const Naeon::Surroundings Place = System().Survey(Position());
 		const Naeon::Vec3 ToGoal = System().Anchors()[Approach].Position - Position();

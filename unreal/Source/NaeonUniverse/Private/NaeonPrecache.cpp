@@ -2,6 +2,7 @@
 
 #include "NaeonGraybox.h"
 
+#include "Components/PrimitiveComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "ProceduralMeshComponent.h"
 
@@ -38,4 +39,14 @@ void ANaeonPrecache::BeginPlay()
 	Sign->SetText(FText::FromString(TEXT("Pad")));
 	Ground->PrecachePSOs();
 	Sign->PrecachePSOs();
+	// The shapes have compiled their pipelines. A hidden actor still leaves registered parts in visibility.
+	Graybox->SetPartsInScene(false);
+	if (Ground->IsRegistered())
+	{
+		Ground->UnregisterComponent();
+	}
+	if (Sign->IsRegistered())
+	{
+		Sign->UnregisterComponent();
+	}
 }

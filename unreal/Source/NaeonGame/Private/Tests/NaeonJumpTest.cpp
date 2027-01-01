@@ -150,7 +150,7 @@ private:
 			Test.TestTrue(TEXT("Cargo is kept on the way back"), Player->GetPlayerState<ANaeonPlayerState>()->Context.CargoSnapshot.Num() == 1);
 			Test.AddInfo(Player->GetUniverse().DescribeLoad());
 			Watch.Finish(Test, TEXT("Jump back to ARK"), LastTime - PhaseStart, Frames);
-			return !NaeonShot::Busy();
+			return !NaeonShot::Busy(Test);
 		}
 		return !Test.TestTrue(TEXT("The jump back to ARK finishes"), LastTime - PhaseStart < 20.0);
 	}

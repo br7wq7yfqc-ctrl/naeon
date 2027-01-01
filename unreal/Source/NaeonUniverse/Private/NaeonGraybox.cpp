@@ -1,5 +1,6 @@
 #include "NaeonGraybox.h"
 
+#include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -29,7 +30,34 @@ UStaticMeshComponent* UNaeonGraybox::AddPart(ENaeonShape Shape, const FVector& C
 	Part->SetRelativeTransform(FTransform(Rotation, CenterM * 100.0, SizeM));
 	Part->RegisterComponent();
 	Part->PrecachePSOs();
+	// A hidden owner still leaves registered parts in the visibility pass. Take them out until the actor is shown.
+	if (GetOwner() && GetOwner()->IsHidden())
+	{
+		Part->UnregisterComponent();
+	}
 	return Part;
+}
+
+void UNaeonGraybox::SetPartsInScene(bool bInScene)
+{
+	TArray<USceneComponent*> Children;
+	GetChildrenComponents(false, Children);
+	for (USceneComponent* Child : Children)
+	{
+		UPrimitiveComponent* Part = Cast<UPrimitiveComponent>(Child);
+		if (!Part)
+		{
+			continue;
+		}
+		if (bInScene && !Part->IsRegistered())
+		{
+			Part->RegisterComponent();
+		}
+		else if (!bInScene && Part->IsRegistered())
+		{
+			Part->UnregisterComponent();
+		}
+	}
 }
 
 UMaterialInstanceDynamic* UNaeonGraybox::MakeMaterial(const FLinearColor& Color)

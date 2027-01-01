@@ -8,6 +8,7 @@
 #include "NaeonUniverseLog.h"
 
 #include "DynamicRHI.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
@@ -187,6 +188,28 @@ void UNaeonUniverseSubsystem::SpawnSystem()
 	NoteFrameCost(TEXT("spawn"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }
 
+namespace
+{
+// Hidden actors still leave registered primitives in the visibility pass. Take them out on the swap frame.
+void TakeOutOfScene(AActor* Actor)
+{
+	if (!Actor)
+	{
+		return;
+	}
+	Actor->SetActorHiddenInGame(true);
+	Actor->SetActorTickEnabled(false);
+	TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (Primitive && Primitive->IsRegistered())
+		{
+			Primitive->UnregisterComponent();
+		}
+	}
+}
+}
+
 void UNaeonUniverseSubsystem::ClearSystem()
 {
 	const double Started = FPlatformTime::Seconds();
@@ -194,8 +217,7 @@ void UNaeonUniverseSubsystem::ClearSystem()
 	{
 		if (Location)
 		{
-			Location->SetActorHiddenInGame(true);
-			Location->SetActorTickEnabled(false);
+			TakeOutOfScene(Location);
 			LeavingActors.Add(Location);
 		}
 	}
@@ -213,8 +235,7 @@ void UNaeonUniverseSubsystem::ClearSystem()
 	{
 		if (Gate)
 		{
-			Gate->SetActorHiddenInGame(true);
-			Gate->SetActorTickEnabled(false);
+			TakeOutOfScene(Gate);
 			LeavingActors.Add(Gate);
 		}
 	}
@@ -402,6 +423,7 @@ FString UNaeonUniverseSubsystem::DescribeLoad() const
 	}
 	int32 Actors = 0;
 	int32 Ticking = 0;
+	int32 Primitives = 0;
 	int32 PlanetsAlive = 0;
 	int32 GatesAlive = 0;
 	int32 LocationsAlive = 0;
@@ -411,6 +433,11 @@ FString UNaeonUniverseSubsystem::DescribeLoad() const
 		{
 			++Actors;
 			Ticking += It->PrimaryActorTick.IsTickFunctionEnabled() ? 1 : 0;
+			TInlineComponentArray<UPrimitiveComponent*> Parts(*It);
+			for (const UPrimitiveComponent* Part : Parts)
+			{
+				Primitives += Part && Part->IsRegistered() ? 1 : 0;
+			}
 		}
 	}
 	for (const ANaeonPlanet* Planet : Planets)
@@ -442,9 +469,9 @@ FString UNaeonUniverseSubsystem::DescribeLoad() const
 	const TCHAR* Partition = World && World->GetWorldPartition() ? TEXT("world partition") : TEXT("no world partition");
 	const TCHAR* Air = Sky && Sky->IsAtmosphereVisible() ? TEXT("on") : TEXT("off");
 	return FString::Printf(
-		TEXT("%s: planets %d, gates %d, locations %d, meshes %d visible %d, builds %d, retired %d, upload %.1f ms, tick %.1f ms, atmosphere %s, actors %d, ticking %d, leaving %d, streamed levels %d/%d, %s"),
+		TEXT("%s: planets %d, gates %d, locations %d, meshes %d visible %d, builds %d, retired %d, upload %.1f ms, tick %.1f ms, atmosphere %s, actors %d, ticking %d, primitives %d, leaving %d, streamed levels %d/%d, %s"),
 		*FString(UTF8_TO_TCHAR(System->Def().Id.c_str())), PlanetsAlive, GatesAlive, LocationsAlive,
-		Meshes, Visible, Builds, Retired, UploadMs, LastTickMs, Air, Actors, Ticking, Leaving, StreamingLoaded, Streaming, Partition);
+		Meshes, Visible, Builds, Retired, UploadMs, LastTickMs, Air, Actors, Ticking, Primitives, Leaving, StreamingLoaded, Streaming, Partition);
 }
 
 TStatId UNaeonUniverseSubsystem::GetStatId() const
@@ -607,6 +634,10 @@ void UNaeonUniverseSubsystem::WarmPreparedMesh()
 	}
 	WarmMesh->CreateMeshSection(0, Geometry.Positions, Triangles, Geometry.Normals, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	WarmMesh->PrecachePSOs();
+	if (WarmMesh->IsRegistered())
+	{
+		WarmMesh->UnregisterComponent();
+	}
 }
 
 void UNaeonUniverseSubsystem::DropPrepare()

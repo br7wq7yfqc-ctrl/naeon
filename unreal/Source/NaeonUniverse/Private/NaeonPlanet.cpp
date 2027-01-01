@@ -172,7 +172,7 @@ void ANaeonPlanet::CountMeshes(int32& OutMeshes, int32& OutVisible, int32& OutBu
 	OutVisible = 0;
 	for (const TPair<uint64, TObjectPtr<UProceduralMeshComponent>>& Pair : Meshes)
 	{
-		OutVisible += Pair.Value && Pair.Value->IsVisible() ? 1 : 0;
+		OutVisible += Pair.Value && Pair.Value->IsRegistered() && Pair.Value->IsVisible() ? 1 : 0;
 	}
 	OutBuilds = Builds.Num() + ReadyRoots.Num();
 	OutRetired = RetiredMeshes.Num() + FreeMeshes.Num();
@@ -189,7 +189,10 @@ UProceduralMeshComponent* ANaeonPlanet::MakeMesh()
 	Mesh->SetCanEverAffectNavigation(false);
 	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 	Mesh->SetupAttachment(GetRootComponent());
-	Mesh->RegisterComponent();
+	if (!Mesh->IsRegistered())
+	{
+		Mesh->RegisterComponent();
+	}
 	return Mesh;
 }
 
@@ -221,16 +224,26 @@ void ANaeonPlanet::AddMesh(const Naeon::PatchId& Id, const FGeometry& Geometry)
 	Mesh->CreateMeshSection(0, Geometry.Positions, Triangles, Shaded, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), IsSolid(Id));
 	Mesh->SetMaterial(0, Material);
 	Mesh->PrecachePSOs();
+	// The patch is not on screen yet. A hidden registered mesh is still walked by visibility.
+	Mesh->UnregisterComponent();
 	Meshes.Add(Id.Key(), Mesh);
 }
 
 void ANaeonPlanet::ShowMesh(const Naeon::PatchId& Id, bool bVisible)
 {
 	UProceduralMeshComponent* Mesh = Meshes.FindChecked(Id.Key());
+	if (bVisible && !Mesh->IsRegistered())
+	{
+		Mesh->RegisterComponent();
+	}
 	Mesh->SetVisibility(bVisible);
 	// Collision waits until the cook has finished. Turning it on earlier cooks the same mesh on the game thread.
 	const bool bSolidReady = bVisible && IsSolid(Id) && IsCollisionCooked(*Mesh);
 	Mesh->SetCollisionEnabled(bSolidReady ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	if (!bVisible && Mesh->IsRegistered())
+	{
+		Mesh->UnregisterComponent();
+	}
 }
 
 void ANaeonPlanet::EnableCookedCollision()
@@ -238,7 +251,7 @@ void ANaeonPlanet::EnableCookedCollision()
 	for (const TPair<uint64, TObjectPtr<UProceduralMeshComponent>>& Pair : Meshes)
 	{
 		UProceduralMeshComponent* Mesh = Pair.Value;
-		if (!Mesh || !Mesh->IsVisible() || Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+		if (!Mesh || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
 		{
 			continue;
 		}
@@ -263,6 +276,10 @@ void ANaeonPlanet::DropMesh(const Naeon::PatchId& Id)
 	{
 		Mesh->SetVisibility(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (Mesh->IsRegistered())
+		{
+			Mesh->UnregisterComponent();
+		}
 		RetiredMeshes.Add(Mesh);
 	}
 }
@@ -280,6 +297,10 @@ void ANaeonPlanet::BeginLeave()
 		{
 			Mesh->SetVisibility(false);
 			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (Mesh->IsRegistered())
+			{
+				Mesh->UnregisterComponent();
+			}
 			RetiredMeshes.Add(Mesh);
 		}
 	}
@@ -287,6 +308,10 @@ void ANaeonPlanet::BeginLeave()
 	{
 		if (Mesh)
 		{
+			if (Mesh->IsRegistered())
+			{
+				Mesh->UnregisterComponent();
+			}
 			RetiredMeshes.Add(Mesh);
 		}
 	}
@@ -316,6 +341,10 @@ void ANaeonPlanet::RetireMeshes()
 	{
 		UProceduralMeshComponent* Mesh = RetiredMeshes[Index];
 		Mesh->ClearAllMeshSections();
+		if (Mesh->IsRegistered())
+		{
+			Mesh->UnregisterComponent();
+		}
 		if (FreeMeshes.Num() < MaxPooledMeshes)
 		{
 			FreeMeshes.Add(Mesh);

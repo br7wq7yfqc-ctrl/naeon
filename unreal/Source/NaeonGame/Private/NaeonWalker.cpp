@@ -8,6 +8,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -37,6 +38,10 @@ ANaeonWalker::ANaeonWalker()
 	Graybox = CreateDefaultSubobject<UNaeonGraybox>(TEXT("Graybox"));
 	Graybox->SetupAttachment(GetCapsuleComponent());
 	Graybox->SetSolid(false);
+	// The graybox is the body. The character mesh has no asset and must not stay in the scene.
+	GetMesh()->SetVisibility(false);
+	GetMesh()->SetHiddenInGame(true);
+	GetMesh()->SetCastShadow(false);
 
 	Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
 	Boom->SetupAttachment(GetCapsuleComponent());
@@ -94,6 +99,11 @@ void ANaeonWalker::Sleep()
 {
 	bAwake = false;
 	SetActorHiddenInGame(true);
+	Graybox->SetPartsInScene(false);
+	if (GetMesh()->IsRegistered())
+	{
+		GetMesh()->UnregisterComponent();
+	}
 	SetActorEnableCollision(false);
 	Boom->bDoCollisionTest = false;
 	GetCharacterMovement()->SetComponentTickEnabled(false);
@@ -115,6 +125,11 @@ void ANaeonWalker::Wake(const FTransform& Where)
 {
 	AddPendingParts(PendingParts.Num());
 	Prime(Where);
+	if (!GetMesh()->IsRegistered())
+	{
+		GetMesh()->RegisterComponent();
+	}
+	Graybox->SetPartsInScene(true);
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 	Boom->bDoCollisionTest = true;

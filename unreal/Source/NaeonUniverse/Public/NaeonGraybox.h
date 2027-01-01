@@ -29,6 +29,9 @@ public:
 
 	UStaticMeshComponent* AddPart(ENaeonShape Shape, const FVector& CenterM, const FVector& SizeM, const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator);
 
+	// Hidden parts stay out of the scene. Visibility still walks a registered primitive that is only hidden.
+	void SetPartsInScene(bool bInScene);
+
 	// Collision of the parts added after the call. Solid by default.
 	void SetSolid(bool bInSolid) { bSolid = bInSolid; }
 

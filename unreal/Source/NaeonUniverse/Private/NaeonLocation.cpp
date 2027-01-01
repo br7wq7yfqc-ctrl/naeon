@@ -165,6 +165,7 @@ void ANaeonLocation::FinishGraybox()
 	Sign->SetupAttachment(Graybox);
 	Sign->SetRelativeLocation((FVector(-34.0, 0.0, 0.0) + FVector(1.0, 0.0, 20.0)) * 100.0);
 	Sign->RegisterComponent();
+	Graybox->SetPartsInScene(true);
 	SetActorHiddenInGame(false);
 	bReady = true;
 }
