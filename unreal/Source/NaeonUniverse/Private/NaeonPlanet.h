@@ -21,8 +21,22 @@ class ANaeonPlanet : public AActor
 public:
 	ANaeonPlanet();
 
-	void Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody);
+	struct FGeometry
+	{
+		FVector CenterCm = FVector::ZeroVector;
+		TArray<FVector> Positions;
+		TArray<FVector> Normals;
+	};
+
+	void Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody, bool bBuildRoots = true);
+	// Geometry already built while the ship was in the tunnel. The game thread only hands it over.
+	void AcceptRoot(const Naeon::PatchId& Id, FGeometry Geometry);
+	void AdoptRootTask(const Naeon::PatchId& Id, UE::Tasks::TTask<FGeometry> Task);
+	void QueueRoot(const Naeon::PatchId& Id);
 	void UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers);
+	void SetUploadLimit(int32 Limit) { UploadLimit = Limit; }
+
+	static FGeometry BuildGeometry(const Naeon::Terrain& Ground, const Naeon::PatchId& Id);
 
 	bool IsGroundReady(const Naeon::Vec3& UnitDirection) const;
 
@@ -31,20 +45,11 @@ public:
 	double GetUploadMs() const { return UploadMs; }
 
 private:
-	struct FGeometry
-	{
-		FVector CenterCm = FVector::ZeroVector;
-		TArray<FVector> Positions;
-		TArray<FVector> Normals;
-	};
-
 	struct FBuild
 	{
 		Naeon::PatchId Id;
 		UE::Tasks::TTask<FGeometry> Task;
 	};
-
-	static FGeometry BuildGeometry(const Naeon::Terrain& Ground, const Naeon::PatchId& Id);
 
 	const Naeon::Terrain& GetGround() const { return System->Bodies()[Body].Ground; }
 	bool IsSolid(const Naeon::PatchId& Id) const { return Id.Level + 1 >= Lod->MaxLevel(); }
@@ -62,6 +67,8 @@ private:
 	TUniquePtr<Naeon::PlanetLod> Lod;
 	TArray<int32> Triangles;
 	TArray<FBuild> Builds;
+	TArray<TPair<Naeon::PatchId, FGeometry>> ReadyRoots;
+	int32 UploadLimit = 2;
 
 	UPROPERTY()
 	TObjectPtr<UNaeonGraybox> Graybox;

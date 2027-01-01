@@ -7,6 +7,7 @@
 #include "NaeonSky.h"
 #include "NaeonUniverseLog.h"
 
+#include "Engine/CollisionProfile.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -16,24 +17,24 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 #include "Stats/Stats.h"
 #include "WorldPartition/WorldPartition.h"
 
 #include <string>
 
-void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+namespace
 {
-	Super::Initialize(Collection);
-
-	// Here and not in OnWorldBeginPlay: players are spawned in between and need the system to find their place.
-	Naeon::SystemDef Def;
-	if (ReadSystem(SystemId, Def))
-	{
-		System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
-	}
+ANaeonPlanet::FGeometry ToPlanetGeometry(const FNaeonPrepare::FGeometry& Source)
+{
+	ANaeonPlanet::FGeometry Result;
+	Result.CenterCm = Source.CenterCm;
+	Result.Positions = Source.Positions;
+	Result.Normals = Source.Normals;
+	return Result;
 }
 
-bool UNaeonUniverseSubsystem::ReadSystem(const FString& Id, Naeon::SystemDef& Out) const
+bool ReadSystemFile(const FString& Id, Naeon::SystemDef& Out)
 {
 	const FString File = FPaths::ProjectContentDir() / TEXT("Data/Systems") / Id.ToLower().Replace(TEXT(" "), TEXT("-")) + TEXT(".json");
 	TArray<uint8> Bytes;
@@ -49,6 +50,28 @@ bool UNaeonUniverseSubsystem::ReadSystem(const FString& Id, Naeon::SystemDef& Ou
 		return false;
 	}
 	return true;
+}
+}
+
+UNaeonUniverseSubsystem::UNaeonUniverseSubsystem() = default;
+
+UNaeonUniverseSubsystem::~UNaeonUniverseSubsystem() = default;
+
+void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// Here and not in OnWorldBeginPlay: players are spawned in between and need the system to find their place.
+	Naeon::SystemDef Def;
+	if (ReadSystem(SystemId, Def))
+	{
+		System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	}
+}
+
+bool UNaeonUniverseSubsystem::ReadSystem(const FString& Id, Naeon::SystemDef& Out) const
+{
+	return ReadSystemFile(Id, Out);
 }
 
 void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
@@ -72,11 +95,29 @@ void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
 void UNaeonUniverseSubsystem::SpawnSystem()
 {
 	UWorld& World = *GetWorld();
+	const bool bPrepared = Prepare && Prepare->System && Prepare->Id.Equals(UTF8_TO_TCHAR(System->Def().Id.c_str()), ESearchCase::CaseSensitive);
 	const int32 BodyCount = static_cast<int32>(System->Bodies().size());
 	for (int32 Index = 0; Index < BodyCount; ++Index)
 	{
 		ANaeonPlanet* Planet = World.SpawnActor<ANaeonPlanet>(ToWorld(System->Bodies()[Index].Position), FRotator::ZeroRotator);
-		Planet->Init(System.ToSharedRef(), Index);
+		Planet->Init(System.ToSharedRef(), Index, !bPrepared);
+		if (bPrepared)
+		{
+			for (const Naeon::PatchId& Root : Naeon::PlanetLod::Roots())
+			{
+				FNaeonPrepare::FRoot* Found = Prepare->Roots.FindByPredicate([Index, Root](const FNaeonPrepare::FRoot& Item) {
+					return Item.Body == Index && Item.Patch == Root;
+				});
+				if (Found && Found->Build.IsValid() && Found->Build.IsCompleted())
+				{
+					Planet->AcceptRoot(Root, ToPlanetGeometry(Found->Build.GetResult()));
+				}
+				else
+				{
+					Planet->QueueRoot(Root);
+				}
+			}
+		}
 		Planets.Add(Planet);
 	}
 	Locations.SetNum(static_cast<int32>(System->Anchors().size()));
@@ -134,13 +175,21 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGat
 	{
 		return true;
 	}
+	const double Started = FPlatformTime::Seconds();
+	TickPrepare();
+	const bool bPrepared = Prepare && Prepare->System && Prepare->Id.Equals(Id, ESearchCase::CaseSensitive);
 	Naeon::SystemDef Def;
-	if (!ReadSystem(Id, Def))
+	if (!bPrepared && !ReadSystem(Id, Def))
 	{
 		return false;
 	}
 	const FString Leaving = UTF8_TO_TCHAR(System->Def().Id.c_str());
-	Naeon::StarSystem Next(Def);
+	TSharedPtr<Naeon::StarSystem, ESPMode::ThreadSafe> Built;
+	if (!bPrepared)
+	{
+		Built = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	}
+	const Naeon::StarSystem& Next = bPrepared ? *Prepare->System : *Built;
 	const FString Back = UTF8_TO_TCHAR(System->Def().Id.c_str());
 	if (bNeedReturnGate && Next.FindGate(std::string(TCHAR_TO_UTF8(*Back))) < 0)
 	{
@@ -148,8 +197,9 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGat
 		return false;
 	}
 	ClearSystem();
-	System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	System = bPrepared ? Prepare->System : Built;
 	SpawnSystem();
+	ArrivalFrames = 8;
 	if (Sky)
 	{
 		Sky->ForgetBody();
@@ -158,6 +208,8 @@ bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id, bool bNeedReturnGat
 	UE_LOG(LogNaeonUniverse, Log, TEXT("%s"), *DescribeLoad());
 	// Destroy finishes at the end of the frame. The next tick shows whether the old system is really gone.
 	bDescribeAfterSwap = true;
+	DropPrepare();
+	NoteFrameCost(TEXT("swap"), 1000.0 * (FPlatformTime::Seconds() - Started));
 	return true;
 }
 
@@ -169,8 +221,16 @@ void UNaeonUniverseSubsystem::Tick(float DeltaS)
 		return;
 	}
 	const double Started = FPlatformTime::Seconds();
+	TickPrepare();
 
 	const std::vector<Naeon::Viewer> Viewers = CollectViewers();
+	const double PlanetsStarted = FPlatformTime::Seconds();
+	double UploadMs = 0.0;
+	const int32 UploadLimit = ArrivalFrames > 0 ? 1 : 2;
+	if (ArrivalFrames > 0)
+	{
+		--ArrivalFrames;
+	}
 	for (int32 Index = 0; Index < Planets.Num(); ++Index)
 	{
 		std::vector<Naeon::Vec3> BodyViewers;
@@ -178,14 +238,23 @@ void UNaeonUniverseSubsystem::Tick(float DeltaS)
 		{
 			BodyViewers.push_back(Eye.Position - System->Bodies()[Index].Position);
 		}
+		Planets[Index]->SetUploadLimit(UploadLimit);
 		Planets[Index]->UpdateViewers(BodyViewers);
+		UploadMs += Planets[Index]->GetUploadMs();
 	}
+	NoteFrameCost(TEXT("planets"), 1000.0 * (FPlatformTime::Seconds() - PlanetsStarted));
+	NoteFrameCost(TEXT("upload"), UploadMs);
+	const double StreamStarted = FPlatformTime::Seconds();
 	StreamLocations(Viewers);
+	NoteFrameCost(TEXT("stream"), 1000.0 * (FPlatformTime::Seconds() - StreamStarted));
+	const double SkyStarted = FPlatformTime::Seconds();
 	if (Sky && !Viewers.empty())
 	{
 		Sky->Follow(*this, Viewers.front().Position);
 	}
+	NoteFrameCost(TEXT("sky"), 1000.0 * (FPlatformTime::Seconds() - SkyStarted));
 	LastTickMs = 1000.0 * (FPlatformTime::Seconds() - Started);
+	NoteFrameCost(TEXT("universe"), LastTickMs);
 	if (bDescribeAfterSwap)
 	{
 		bDescribeAfterSwap = false;
@@ -324,4 +393,136 @@ void UNaeonUniverseSubsystem::StreamLocations(const std::vector<Naeon::Viewer>& 
 		Locations[Index] = nullptr;
 		UE_LOG(LogNaeonUniverse, Log, TEXT("%s is released"), UTF8_TO_TCHAR(System->Def().Locations[Index].Id.c_str()));
 	}
+}
+
+void UNaeonUniverseSubsystem::PrepareSystem(const FString& Id)
+{
+	if (!IsLoaded() || Id.IsEmpty() || Id.Equals(UTF8_TO_TCHAR(System->Def().Id.c_str()), ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	if (Prepare && Prepare->Id.Equals(Id, ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	DropPrepare();
+	Prepare = MakeUnique<FNaeonPrepare>();
+	Prepare->Id = Id;
+	Prepare->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Id]() -> TSharedPtr<Naeon::StarSystem, ESPMode::ThreadSafe> {
+		Naeon::SystemDef Def;
+		if (!ReadSystemFile(Id, Def))
+		{
+			return nullptr;
+		}
+		return MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	});
+}
+
+void UNaeonUniverseSubsystem::TickPrepare()
+{
+	if (!Prepare)
+	{
+		return;
+	}
+	if (!Prepare->System && Prepare->Task.IsValid() && Prepare->Task.IsCompleted())
+	{
+		Prepare->System = Prepare->Task.GetResult();
+		Prepare->Task = {};
+	}
+	if (!Prepare->System || Prepare->bRootsStarted)
+	{
+		WarmPreparedMesh();
+		return;
+	}
+	Prepare->bRootsStarted = true;
+	const int32 BodyCount = static_cast<int32>(Prepare->System->Bodies().size());
+	for (int32 Body = 0; Body < BodyCount; ++Body)
+	{
+		for (const Naeon::PatchId& Root : Naeon::PlanetLod::Roots())
+		{
+			FNaeonPrepare::FRoot Item;
+			Item.Body = Body;
+			Item.Patch = Root;
+			Item.Build = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Source = Prepare->System, Body, Root] {
+				const ANaeonPlanet::FGeometry Built = ANaeonPlanet::BuildGeometry(Source->Bodies()[Body].Ground, Root);
+				FNaeonPrepare::FGeometry Geometry;
+				Geometry.CenterCm = Built.CenterCm;
+				Geometry.Positions = Built.Positions;
+				Geometry.Normals = Built.Normals;
+				return Geometry;
+			});
+			Prepare->Roots.Add(MoveTemp(Item));
+		}
+	}
+	WarmPreparedMesh();
+}
+
+void UNaeonUniverseSubsystem::WarmPreparedMesh()
+{
+	if (!Prepare || Prepare->bMeshWarmed || !Sky)
+	{
+		return;
+	}
+	FNaeonPrepare::FRoot* Ready = Prepare->Roots.FindByPredicate([](const FNaeonPrepare::FRoot& Item) {
+		return Item.Build.IsValid() && Item.Build.IsCompleted();
+	});
+	if (!Ready)
+	{
+		return;
+	}
+	Prepare->bMeshWarmed = true;
+	const FNaeonPrepare::FGeometry& Geometry = Ready->Build.GetResult();
+	if (!WarmMesh)
+	{
+		WarmMesh = NewObject<UProceduralMeshComponent>(Sky);
+		WarmMesh->SetupAttachment(Sky->GetRootComponent());
+		WarmMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		WarmMesh->SetVisibility(false);
+		WarmMesh->RegisterComponent();
+	}
+	TArray<int32> Triangles;
+	if (Geometry.Positions.Num() >= 3)
+	{
+		Triangles = {0, 1, 2};
+	}
+	WarmMesh->CreateMeshSection(0, Geometry.Positions, Triangles, Geometry.Normals, TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	WarmMesh->PrecachePSOs();
+}
+
+void UNaeonUniverseSubsystem::DropPrepare()
+{
+	Prepare.Reset();
+	if (WarmMesh)
+	{
+		WarmMesh->DestroyComponent();
+		WarmMesh = nullptr;
+	}
+}
+
+void UNaeonUniverseSubsystem::NoteFrameCost(const TCHAR* Scope, double Ms)
+{
+	FrameCosts.FindOrAdd(FName(Scope)) += Ms;
+}
+
+void UNaeonUniverseSubsystem::ClearFrameCosts()
+{
+	FrameCosts.Reset();
+}
+
+FString UNaeonUniverseSubsystem::DescribeFrame() const
+{
+	static const TCHAR* Order[] = {TEXT("swap"), TEXT("layer"), TEXT("ship"), TEXT("walk"), TEXT("planets"), TEXT("upload"), TEXT("stream"), TEXT("sky"), TEXT("universe")};
+	FString Line;
+	for (const TCHAR* Scope : Order)
+	{
+		if (const double* Ms = FrameCosts.Find(FName(Scope)))
+		{
+			if (!Line.IsEmpty())
+			{
+				Line += TEXT(", ");
+			}
+			Line += FString::Printf(TEXT("%s %.1f"), Scope, *Ms);
+		}
+	}
+	return Line.IsEmpty() ? TEXT("no timed scope") : Line;
 }

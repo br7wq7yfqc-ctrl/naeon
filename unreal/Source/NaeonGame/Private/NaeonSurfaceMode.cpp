@@ -8,6 +8,7 @@
 #include "NaeonWalker.h"
 
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 
 FName UNaeonSurfaceMode::GetLayer() const
 {
@@ -24,7 +25,7 @@ void UNaeonSurfaceMode::Enter(ANaeonPlayerController& Player)
 {
 	ANaeonPlayerState* State = Player.GetPlayerState<ANaeonPlayerState>();
 	const ANaeonShip& Ship = *State->Ship;
-	const UNaeonUniverseSubsystem& Universe = Player.GetUniverse();
+	UNaeonUniverseSubsystem& Universe = Player.GetUniverse();
 	const Naeon::StarSystem& System = Universe.GetSystem();
 
 	if (const int Pad = System.LocationAt(Ship.GetFlight().Position); Pad >= 0)
@@ -41,7 +42,13 @@ void UNaeonSurfaceMode::Enter(ANaeonPlayerController& Player)
 	const Naeon::Surroundings Place = System.Survey(Aside);
 	const Naeon::Vec3 Start = Aside + Place.Up * (ANaeonWalker::HalfHeightM + DropM - Place.AltitudeM);
 	const FQuat Facing = NaeonUnits::LookAlong(Ship.GetActorForwardVector(), NaeonUnits::ToVector(Place.Up));
-	FActorSpawnParameters Parameters;
-	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	Player.Possess(Player.GetWorld()->SpawnActor<ANaeonWalker>(ANaeonWalker::StaticClass(), FTransform(Facing, Universe.ToWorld(Start)), Parameters));
+	const FTransform Where(Facing, Universe.ToWorld(Start));
+	const double Started = FPlatformTime::Seconds();
+	ANaeonWalker* Walker = State->EnsureWalker(Where);
+	if (Walker)
+	{
+		Walker->Wake(Where);
+		Player.Possess(Walker);
+	}
+	Player.GetUniverse().NoteFrameCost(TEXT("layer"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }

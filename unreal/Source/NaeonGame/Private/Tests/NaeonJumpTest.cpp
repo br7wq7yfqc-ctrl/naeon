@@ -45,7 +45,14 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		Watch.Note(&Test, Player->GetUniverse().DescribeLoad());
+		const bool bCapture = Watch.ShotLeft > 0 || FScreenshotRequest::IsScreenshotRequested();
+		const double FrameS = FApp::GetDeltaTime();
+		Watch.Note(&Test, bCapture, Player->GetUniverse().DescribeFrame());
+		if (!bCapture && FrameS > FNaeonFrameWatch::LongFrameS)
+		{
+			Test.AddInfo(Player->GetUniverse().DescribeLoad());
+		}
+		Player->GetUniverse().ClearFrameCosts();
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		return Step();
@@ -79,6 +86,7 @@ private:
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Slice") / Name) + TEXT(".png");
 			FScreenshotRequest::RequestScreenshot(File, true, false, false, FIntRect(), true);
+			Watch.MarkScreenshot();
 		}
 	}
 

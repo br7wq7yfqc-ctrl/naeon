@@ -6,7 +6,10 @@
 #include "NaeonUniverseSubsystem.h"
 #include "NaeonUnits.h"
 
+#include "NaeonWalker.h"
+
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 
 namespace
 {
@@ -50,10 +53,17 @@ void UNaeonSpaceMode::Enter(ANaeonPlayerController& Player)
 	}
 	State->Context.DockOrPadId = NAME_None;
 
-	APawn* Walker = Player.GetPawn();
+	const double Started = FPlatformTime::Seconds();
+	APawn* Leaving = Player.GetPawn();
 	Player.Possess(State->Ship);
-	if (Walker)
+	if (ANaeonWalker* Walker = Cast<ANaeonWalker>(Leaving))
 	{
-		Walker->Destroy();
+		State->Walker = Walker;
+		State->HideWalker();
 	}
+	else if (Leaving && Leaving != State->Ship)
+	{
+		Leaving->Destroy();
+	}
+	Player.GetUniverse().NoteFrameCost(TEXT("layer"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }

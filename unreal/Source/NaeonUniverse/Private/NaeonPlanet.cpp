@@ -38,7 +38,7 @@ ANaeonPlanet::ANaeonPlanet()
 	SetRootComponent(Graybox);
 }
 
-void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody)
+void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody, bool bBuildRoots)
 {
 	System = InSystem;
 	Body = InBody;
@@ -48,6 +48,10 @@ void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::Threa
 	{
 		Triangles.Add(static_cast<int32>(Index));
 	}
+	if (!bBuildRoots)
+	{
+		return;
+	}
 	// Root geometry is built on worker threads, the same way as every finer patch.
 	for (const Naeon::PatchId& Root : Naeon::PlanetLod::Roots())
 	{
@@ -55,6 +59,23 @@ void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::Threa
 			return BuildGeometry(Source->Bodies()[BodyIndex].Ground, Root);
 		})});
 	}
+}
+
+void ANaeonPlanet::AcceptRoot(const Naeon::PatchId& Id, FGeometry Geometry)
+{
+	ReadyRoots.Add({Id, MoveTemp(Geometry)});
+}
+
+void ANaeonPlanet::AdoptRootTask(const Naeon::PatchId& Id, UE::Tasks::TTask<FGeometry> Task)
+{
+	Builds.Add({Id, MoveTemp(Task)});
+}
+
+void ANaeonPlanet::QueueRoot(const Naeon::PatchId& Id)
+{
+	Builds.Add({Id, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Source = System, BodyIndex = Body, Id] {
+		return BuildGeometry(Source->Bodies()[BodyIndex].Ground, Id);
+	})});
 }
 
 ANaeonPlanet::FGeometry ANaeonPlanet::BuildGeometry(const Naeon::Terrain& Ground, const Naeon::PatchId& Id)
@@ -79,7 +100,19 @@ void ANaeonPlanet::UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers)
 {
 	const double Started = FPlatformTime::Seconds();
 	int32 NewMeshes = 0;
-	for (int32 Index = 0; Index < Builds.Num() && NewMeshes < MaxNewMeshesPerFrame;)
+	const int32 Limit = FMath::Clamp(UploadLimit, 1, MaxNewMeshesPerFrame);
+	while (ReadyRoots.Num() > 0 && NewMeshes < Limit)
+	{
+		if (NewMeshes > 0 && FPlatformTime::Seconds() - Started > MeshUploadBudgetS)
+		{
+			break;
+		}
+		AddMesh(ReadyRoots[0].Key, ReadyRoots[0].Value);
+		Lod->MarkReady(ReadyRoots[0].Key);
+		ReadyRoots.RemoveAt(0);
+		++NewMeshes;
+	}
+	for (int32 Index = 0; Index < Builds.Num() && NewMeshes < Limit;)
 	{
 		if (!Builds[Index].Task.IsCompleted())
 		{
@@ -141,7 +174,7 @@ void ANaeonPlanet::CountMeshes(int32& OutMeshes, int32& OutVisible, int32& OutBu
 	{
 		OutVisible += Pair.Value && Pair.Value->IsVisible() ? 1 : 0;
 	}
-	OutBuilds = Builds.Num();
+	OutBuilds = Builds.Num() + ReadyRoots.Num();
 	OutRetired = RetiredMeshes.Num() + FreeMeshes.Num();
 }
 
@@ -224,6 +257,7 @@ void ANaeonPlanet::EnableCookedCollision()
 void ANaeonPlanet::DropMesh(const Naeon::PatchId& Id)
 {
 	Builds.RemoveAll([&Id](const FBuild& Build) { return Build.Id == Id; });
+	ReadyRoots.RemoveAll([&Id](const TPair<Naeon::PatchId, FGeometry>& Root) { return Root.Key == Id; });
 	TObjectPtr<UProceduralMeshComponent> Mesh;
 	if (Meshes.RemoveAndCopyValue(Id.Key(), Mesh))
 	{

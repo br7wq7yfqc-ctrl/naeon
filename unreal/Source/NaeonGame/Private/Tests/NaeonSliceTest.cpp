@@ -49,7 +49,14 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		Watch.Note(&Test, Universe().DescribeLoad());
+		const bool bCapture = Watch.ShotLeft > 0 || FScreenshotRequest::IsScreenshotRequested();
+		const double FrameS = FApp::GetDeltaTime();
+		Watch.Note(&Test, bCapture, Universe().DescribeFrame());
+		if (!bCapture && FrameS > FNaeonFrameWatch::LongFrameS)
+		{
+			Test.AddInfo(Universe().DescribeLoad());
+		}
+		Universe().ClearFrameCosts();
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		CheckMotion(Frame);
@@ -59,7 +66,7 @@ public:
 private:
 	static constexpr double WarmUpS = 5.0;
 
-	const UNaeonUniverseSubsystem& Universe() const { return Player->GetUniverse(); }
+	UNaeonUniverseSubsystem& Universe() const { return Player->GetUniverse(); }
 	const Naeon::StarSystem& System() const { return Universe().GetSystem(); }
 	Naeon::Vec3 Position() const { return Universe().ToSystem(Player->GetPawn()->GetActorLocation()); }
 	ANaeonPlayerState& State() const { return *Player->GetPlayerState<ANaeonPlayerState>(); }
@@ -217,6 +224,7 @@ private:
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Slice") / Name) + TEXT(".png");
 			FScreenshotRequest::RequestScreenshot(File, true, false, false, FIntRect(), true);
+			Watch.MarkScreenshot();
 		}
 	}
 

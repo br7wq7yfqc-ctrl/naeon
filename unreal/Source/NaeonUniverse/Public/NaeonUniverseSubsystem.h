@@ -2,6 +2,7 @@
 
 #include "NaeonCore/StarSystem.h"
 #include "NaeonCore/Streaming.h"
+#include "NaeonPrepare.h"
 #include "NaeonUnits.h"
 #include "Subsystems/WorldSubsystem.h"
 
@@ -11,6 +12,7 @@ class ANaeonGate;
 class ANaeonLocation;
 class ANaeonPlanet;
 class ANaeonSky;
+class UProceduralMeshComponent;
 
 // Keeps one star system in a world: ground, sky, gates and the locations around every player. The world itself is never
 // reloaded while players travel inside the system or cross a gate.
@@ -20,6 +22,8 @@ class NAEONUNIVERSE_API UNaeonUniverseSubsystem : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	UNaeonUniverseSubsystem();
+	virtual ~UNaeonUniverseSubsystem() override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 	virtual void Tick(float DeltaS) override;
@@ -33,6 +37,8 @@ public:
 	// A gate crossing also needs a gate back; a jump does not.
 	bool EnterSystem(const FString& Id, bool bNeedReturnGate = true);
 	bool HasSystemFile(const FString& Id) const;
+	// Builds the destination on a worker while the tunnel or the gate spool is still running.
+	void PrepareSystem(const FString& Id);
 
 	// The only crossing between world and system positions. The star is at the world origin.
 	FVector ToWorld(const Naeon::Vec3& SystemM) const { return NaeonUnits::ToCm(SystemM); }
@@ -44,6 +50,10 @@ public:
 
 	// One line for the automation log: what is still loaded, and how many actors still tick.
 	FString DescribeLoad() const;
+	// Cheap timings of the frame that just ended. No walk over actors or meshes.
+	FString DescribeFrame() const;
+	void NoteFrameCost(const TCHAR* Scope, double Ms);
+	void ClearFrameCosts();
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -54,6 +64,9 @@ private:
 	bool ReadSystem(const FString& Id, Naeon::SystemDef& Out) const;
 	void SpawnSystem();
 	void ClearSystem();
+	void TickPrepare();
+	void DropPrepare();
+	void WarmPreparedMesh();
 
 	UPROPERTY(Config)
 	FString SystemId;
@@ -76,4 +89,12 @@ private:
 	Naeon::LocationStreamer Streamer;
 	double LastTickMs = 0.0;
 	bool bDescribeAfterSwap = false;
+	int32 ArrivalFrames = 0;
+
+	TMap<FName, double> FrameCosts;
+
+	TUniquePtr<FNaeonPrepare> Prepare;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UProceduralMeshComponent> WarmMesh;
 };

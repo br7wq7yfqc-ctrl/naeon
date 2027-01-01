@@ -12,6 +12,7 @@
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "HAL/PlatformTime.h"
 #include "InputActionValue.h"
 
 namespace
@@ -50,20 +51,70 @@ void ANaeonWalker::BeginPlay()
 {
 	Super::BeginPlay();
 	View.Forward = NaeonUnits::ToVec3(GetActorForwardVector());
-	StandUpright();
+	QueueParts();
+	if (bAwake)
+	{
+		StandUpright();
+	}
+}
 
+void ANaeonWalker::QueueParts()
+{
+	if (bPartsQueued)
+	{
+		return;
+	}
+	bPartsQueued = true;
 	const FLinearColor Suit(0.14f, 0.15f, 0.16f);
 	const FLinearColor Plate(0.28f, 0.30f, 0.32f);
 	const FLinearColor Accent(0.05f, 0.45f, 0.60f);
 	for (const double Side : {-1.0, 1.0})
 	{
-		Graybox->AddPart(ENaeonShape::Cylinder, FVector(0.0, Side * 0.13, -0.45), FVector(0.18, 0.18, 0.9), Suit);
-		Graybox->AddPart(ENaeonShape::Cylinder, FVector(0.0, Side * 0.33, 0.2), FVector(0.13, 0.13, 0.65), Suit);
+		PendingParts.Add({ENaeonShape::Cylinder, FVector(0.0, Side * 0.13, -0.45), FVector(0.18, 0.18, 0.9), Suit});
+		PendingParts.Add({ENaeonShape::Cylinder, FVector(0.0, Side * 0.33, 0.2), FVector(0.13, 0.13, 0.65), Suit});
 	}
-	Graybox->AddPart(ENaeonShape::Cube, FVector(0.0, 0.0, 0.27), FVector(0.3, 0.5, 0.58), Plate);
-	Graybox->AddPart(ENaeonShape::Cube, FVector(-0.24, 0.0, 0.3), FVector(0.2, 0.36, 0.46), Suit);
-	Graybox->AddPart(ENaeonShape::Sphere, FVector(0.0, 0.0, 0.72), FVector(0.3, 0.28, 0.32), Plate);
-	Graybox->AddPart(ENaeonShape::Cube, FVector(0.13, 0.0, 0.73), FVector(0.05, 0.2, 0.07), Accent);
+	PendingParts.Add({ENaeonShape::Cube, FVector(0.0, 0.0, 0.27), FVector(0.3, 0.5, 0.58), Plate});
+	PendingParts.Add({ENaeonShape::Cube, FVector(-0.24, 0.0, 0.3), FVector(0.2, 0.36, 0.46), Suit});
+	PendingParts.Add({ENaeonShape::Sphere, FVector(0.0, 0.0, 0.72), FVector(0.3, 0.28, 0.32), Plate});
+	PendingParts.Add({ENaeonShape::Cube, FVector(0.13, 0.0, 0.73), FVector(0.05, 0.2, 0.07), Accent});
+}
+
+void ANaeonWalker::AddPendingParts(int32 Limit)
+{
+	const int32 Count = FMath::Min(Limit, PendingParts.Num());
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FPart& Part = PendingParts[Index];
+		Graybox->AddPart(Part.Shape, Part.CenterM, Part.SizeM, Part.Color);
+	}
+	PendingParts.RemoveAt(0, Count);
+}
+
+void ANaeonWalker::Sleep()
+{
+	bAwake = false;
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+	SetActorTickEnabled(true);
+	GetCharacterMovement()->SetComponentTickEnabled(false);
+	GetCharacterMovement()->StopMovementImmediately();
+}
+
+void ANaeonWalker::Prime(const FTransform& Where)
+{
+	SetActorTransform(Where, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->SetComponentTickEnabled(true);
+	bAwake = true;
+	StandUpright();
+}
+
+void ANaeonWalker::Wake(const FTransform& Where)
+{
+	AddPendingParts(PendingParts.Num());
+	Prime(Where);
+	SetActorHiddenInGame(false);
+	SetActorEnableCollision(true);
+	SetActorTickEnabled(true);
 }
 
 void ANaeonWalker::SetupPlayerInputComponent(UInputComponent* Component)
@@ -79,8 +130,17 @@ void ANaeonWalker::SetupPlayerInputComponent(UInputComponent* Component)
 
 void ANaeonWalker::Tick(float DeltaS)
 {
+	const double Started = FPlatformTime::Seconds();
 	Super::Tick(DeltaS);
-	StandUpright();
+	AddPendingParts(2);
+	if (bAwake)
+	{
+		StandUpright();
+	}
+	if (UNaeonUniverseSubsystem* Universe = GetWorld()->GetSubsystem<UNaeonUniverseSubsystem>())
+	{
+		Universe->NoteFrameCost(TEXT("walk"), 1000.0 * (FPlatformTime::Seconds() - Started));
+	}
 }
 
 void ANaeonWalker::StandUpright()

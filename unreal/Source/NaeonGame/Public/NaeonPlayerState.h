@@ -6,6 +6,7 @@
 #include "NaeonPlayerState.generated.h"
 
 class ANaeonShip;
+class ANaeonWalker;
 
 // Everything that outlives the pawn of a player.
 UCLASS()
@@ -21,4 +22,11 @@ public:
 
 	UPROPERTY(Replicated)
 	TObjectPtr<ANaeonShip> Ship;
+
+	// Lives beside the ship while the pilot is aboard, so leaving does not spawn a pawn on that frame.
+	UPROPERTY(Transient)
+	TObjectPtr<ANaeonWalker> Walker;
+
+	ANaeonWalker* EnsureWalker(const FTransform& Where);
+	void HideWalker();
 };

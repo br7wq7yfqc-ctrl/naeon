@@ -5,8 +5,10 @@
 #include "NaeonGraybox.h"
 #include "NaeonInput.h"
 #include "NaeonPlayerController.h"
+#include "NaeonPlayerState.h"
 #include "NaeonUniverseSubsystem.h"
 #include "NaeonUnits.h"
+#include "NaeonWalker.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/SphereComponent.h"
@@ -15,6 +17,7 @@
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "HAL/PlatformTime.h"
 #include "InputActionValue.h"
 
 #include <string>
@@ -82,15 +85,26 @@ void ANaeonShip::SetupPlayerInputComponent(UInputComponent* Component)
 
 void ANaeonShip::Tick(float DeltaS)
 {
+	const double Started = FPlatformTime::Seconds();
 	Super::Tick(DeltaS);
 	ANaeonPlayerController* Pilot = GetController<ANaeonPlayerController>();
 	if (!Pilot)
 	{
 		return;
 	}
+	if (ANaeonPlayerState* State = Pilot->GetPlayerState<ANaeonPlayerState>())
+	{
+		State->EnsureWalker(GetActorTransform());
+		const double AltitudeM = Pilot->GetUniverse().IsLoaded() ? Pilot->GetUniverse().GetSystem().Survey(Flight.Position).AltitudeM : 1.0e9;
+		if (State->Walker && (Flight.bLanded || AltitudeM < 400.0))
+		{
+			State->Walker->Prime(GetActorTransform());
+		}
+	}
 	if (JumpLeftS > 0.0)
 	{
 		WatchJump(*Pilot, DeltaS);
+		Pilot->GetUniverse().NoteFrameCost(TEXT("ship"), 1000.0 * (FPlatformTime::Seconds() - Started));
 		return;
 	}
 	const Naeon::StarSystem& System = Pilot->GetUniverse().GetSystem();
@@ -112,6 +126,7 @@ void ANaeonShip::Tick(float DeltaS)
 		WatchGate(*Pilot, DeltaS);
 	}
 	Pose(Up, DeltaS);
+	Pilot->GetUniverse().NoteFrameCost(TEXT("ship"), 1000.0 * (FPlatformTime::Seconds() - Started));
 }
 
 FVector ANaeonShip::GetVelocity() const
@@ -242,6 +257,7 @@ void ANaeonShip::WatchGate(ANaeonPlayerController& Pilot, float DeltaS)
 		SpoolGate = Inside;
 		SpoolLeftS = Naeon::GateSpoolS;
 		GateTarget = UTF8_TO_TCHAR(Gate.ToSystem.c_str());
+		Pilot.GetUniverse().PrepareSystem(GateTarget);
 	}
 	SpoolLeftS -= DeltaS;
 	if (SpoolLeftS <= 0.0)
@@ -300,6 +316,7 @@ Naeon::Refusal ANaeonShip::StartJump(const FString& ToSystem)
 	}
 	JumpTarget = ToSystem;
 	JumpLeftS = Naeon::JumpTunnelS;
+	Universe.PrepareSystem(ToSystem);
 	bAutopilot = false;
 	SpoolLeftS = 0.0;
 	GateTarget.Reset();

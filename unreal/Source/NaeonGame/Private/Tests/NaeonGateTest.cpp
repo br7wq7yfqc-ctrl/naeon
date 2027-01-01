@@ -46,7 +46,13 @@ public:
 			return false;
 		}
 		LastTime = Now;
-		Watch.Note(&Test, Universe().DescribeLoad());
+		const double FrameS = FApp::GetDeltaTime();
+		Watch.Note(&Test, false, Universe().DescribeFrame());
+		if (FrameS > FNaeonFrameWatch::LongFrameS)
+		{
+			Test.AddInfo(Universe().DescribeLoad());
+		}
+		Universe().ClearFrameCosts();
 		++Frames;
 		Test.TestTrue(TEXT("The world is never reloaded"), FindGameWorld() == World.Get());
 		if (SystemId() != LastSystem)
@@ -65,7 +71,7 @@ public:
 private:
 	static constexpr double WarmUpS = 5.0;
 
-	const UNaeonUniverseSubsystem& Universe() const { return Player->GetUniverse(); }
+	UNaeonUniverseSubsystem& Universe() const { return Player->GetUniverse(); }
 	const Naeon::StarSystem& System() const { return Universe().GetSystem(); }
 	Naeon::Vec3 Position() const { return Universe().ToSystem(Player->GetPawn()->GetActorLocation()); }
 	ANaeonPlayerState& State() const { return *Player->GetPlayerState<ANaeonPlayerState>(); }
