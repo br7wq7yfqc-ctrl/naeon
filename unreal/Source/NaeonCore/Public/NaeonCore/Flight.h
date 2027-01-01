@@ -82,7 +82,7 @@ NAEONCORE_API double SpeedLimit(TravelTier Tier, const Surroundings& Place, cons
 
 NAEONCORE_API Refusal CheckTier(TravelTier Tier, const Surroundings& Place, const FlightTuning& Tuning);
 
-// CRUISE drops to NAV inside a mass lock shell, NAV drops to SCM in the dense atmosphere.
+// CRUISE drops to NAV inside a mass lock shell, NAV drops to SCM in the dense atmosphere, HOVER gives way to SCM above its ceiling.
 NAEONCORE_API TravelTier AllowedTier(TravelTier Tier, const Surroundings& Place, const FlightTuning& Tuning);
 
 NAEONCORE_API void StepFlight(FlightState& State, const FlightCommand& Command, const StarSystem& System, const FlightTuning& Tuning, double DeltaS);

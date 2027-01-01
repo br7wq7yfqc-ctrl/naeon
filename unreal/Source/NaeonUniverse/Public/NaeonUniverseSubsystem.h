@@ -57,6 +57,6 @@ private:
 	TObjectPtr<ANaeonSky> Sky;
 
 	// Shared with the worker threads that build the ground.
-	TSharedPtr<const Naeon::StarSystem> System;
+	TSharedPtr<const Naeon::StarSystem, ESPMode::ThreadSafe> System;
 	Naeon::LocationStreamer Streamer;
 };

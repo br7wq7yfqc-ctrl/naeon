@@ -81,6 +81,15 @@ NAEON_TEST(RefusalsCarryNumbers)
 	CHECK(!CheckTier(TravelTier::Cruise, Ark().Survey(Ark().SpawnPosition()), Tuning));
 }
 
+NAEON_TEST(TiersGiveWayWhereTheyAreNotAllowed)
+{
+	const auto Above = [](TravelTier Tier, double HeightM) { return AllowedTier(Tier, Ark().Survey(AbovePad(HeightM)), Tuning); };
+	CHECK(Above(TravelTier::Cruise, 100000.0) == TravelTier::Nav);
+	CHECK(Above(TravelTier::Cruise, 5000.0) == TravelTier::Scm);
+	CHECK(Above(TravelTier::Hover, 5000.0) == TravelTier::Scm);
+	CHECK(Above(TravelTier::Hover, 500.0) == TravelTier::Hover);
+}
+
 NAEON_TEST(LandingNeedsHoverContactAndCare)
 {
 	FlightState State;

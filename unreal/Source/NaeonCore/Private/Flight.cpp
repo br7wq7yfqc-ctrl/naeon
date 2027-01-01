@@ -147,7 +147,7 @@ TravelTier AllowedTier(TravelTier Tier, const Surroundings& Place, const FlightT
 	{
 		Tier = TravelTier::Nav;
 	}
-	if (Tier == TravelTier::Nav && CheckTier(Tier, Place, Tuning))
+	if (Tier != TravelTier::Cruise && CheckTier(Tier, Place, Tuning))
 	{
 		Tier = TravelTier::Scm;
 	}

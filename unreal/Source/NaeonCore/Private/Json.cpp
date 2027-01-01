@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 
 namespace Naeon::Json
 {
@@ -96,7 +97,8 @@ private:
 	{
 		const char* Begin = Text.data() + Pos;
 		const auto [End, Code] = std::from_chars(Begin, Text.data() + Text.size(), Out.Number);
-		if (Code != std::errc())
+		// from_chars also takes NaN and infinity, JSON has neither.
+		if (Code != std::errc() || !std::isfinite(Out.Number))
 		{
 			return Fail("expected a value");
 		}

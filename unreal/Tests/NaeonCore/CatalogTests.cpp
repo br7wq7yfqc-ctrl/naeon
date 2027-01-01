@@ -61,6 +61,7 @@ NAEON_TEST(ArkKeepsCanonProportions)
 NAEON_TEST(BrokenSystemFilesAreRejected)
 {
 	CHECK(Contains(ErrorAfter("\"radius_km\": 630", "\"radius_km\": -630"), "bodies[0].radius_km is out of range"));
+	CHECK(Contains(ErrorAfter("\"radius_km\": 630", "\"radius_km\": NaN"), "expected a value"));
 	CHECK(Contains(ErrorAfter("\"gravity_ms2\": 9.0,", ""), "bodies[0].gravity_ms2 is missing"));
 	CHECK(Contains(ErrorAfter("\"gravity_ms2\": 9.0", "\"gravity_ms2\": \"9.0\""), "bodies[0].gravity_ms2 has a wrong type"));
 	CHECK(Contains(ErrorAfter("\"seed\": 24117", "\"seed\": 24117, \"sed\": 1"), "bodies[0].terrain has an unknown field"));

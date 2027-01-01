@@ -21,7 +21,7 @@ class ANaeonPlanet : public AActor
 public:
 	ANaeonPlanet();
 
-	void Init(const TSharedRef<const Naeon::StarSystem>& InSystem, int32 InBody);
+	void Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody);
 	void UpdateViewers(const std::vector<Naeon::Vec3>& BodyViewers);
 
 	bool IsGroundReady(const Naeon::Vec3& UnitDirection) const;
@@ -49,7 +49,7 @@ private:
 	void ShowMesh(const Naeon::PatchId& Id, bool bVisible);
 	void DropMesh(const Naeon::PatchId& Id);
 
-	TSharedPtr<const Naeon::StarSystem> System;
+	TSharedPtr<const Naeon::StarSystem, ESPMode::ThreadSafe> System;
 	int32 Body = 0;
 	TUniquePtr<Naeon::PlanetLod> Lod;
 	TArray<int32> Triangles;

@@ -30,7 +30,7 @@ ANaeonPlanet::ANaeonPlanet()
 	SetRootComponent(Graybox);
 }
 
-void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem>& InSystem, int32 InBody)
+void ANaeonPlanet::Init(const TSharedRef<const Naeon::StarSystem, ESPMode::ThreadSafe>& InSystem, int32 InBody)
 {
 	System = InSystem;
 	Body = InBody;

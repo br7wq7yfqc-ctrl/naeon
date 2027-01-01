@@ -32,7 +32,7 @@ void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		UE_LOG(LogNaeonUniverse, Error, TEXT("%s: %s"), *File, UTF8_TO_TCHAR(Error.c_str()));
 		return;
 	}
-	System = MakeShared<Naeon::StarSystem>(MoveTemp(Def));
+	System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
 }
 
 void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
