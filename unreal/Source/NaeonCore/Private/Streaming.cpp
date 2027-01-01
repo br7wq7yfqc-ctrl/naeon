@@ -13,7 +13,7 @@ LocationStreamer::Changes LocationStreamer::Update(const StarSystem& System, con
 		const bool bNeeded = std::any_of(Viewers.begin(), Viewers.end(), [&](const Viewer& Eye) {
 			const Vec3 ToAnchor = Anchors[Index].Position - Eye.Position;
 			const double ClosingMs = std::max(0.0, Dot(Eye.Velocity, Normalized(ToAnchor)));
-			return Length(ToAnchor) - ClosingMs * LeadTimeS < (Wanted[Index] ? Location.UnloadRadiusM : Location.LoadRadiusM);
+			return Length(ToAnchor) - std::min(ClosingMs * LeadTimeS, MaxLeadM) < (Wanted[Index] ? Location.UnloadRadiusM : Location.LoadRadiusM);
 		});
 		if (bNeeded != Wanted[Index])
 		{

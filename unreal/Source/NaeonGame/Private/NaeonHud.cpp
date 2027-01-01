@@ -17,7 +17,7 @@ namespace
 {
 const FLinearColor Plain(0.75f, 0.85f, 0.90f);
 const FLinearColor Dim(0.42f, 0.50f, 0.55f);
-const FLinearColor Mark(0.20f, 0.80f, 0.95f);
+const FLinearColor Accent(0.20f, 0.80f, 0.95f);
 const FLinearColor Warning(0.95f, 0.50f, 0.15f);
 constexpr double MarginPx = 32.0;
 }
@@ -66,7 +66,7 @@ void ANaeonHud::DrawPlace(const ANaeonPlayerController& Player, const APawn& Paw
 	{
 		Place += TEXT(" / ") + FString(UTF8_TO_TCHAR(System.Def().Locations[Location].Id.c_str()));
 	}
-	Print(NaeonText::LayerChip(Player.GetPlayerState<ANaeonPlayerState>()->Context.ToLayer), MarginPx, MarginPx, 14.0f, Mark);
+	Print(NaeonText::LayerChip(Player.GetPlayerState<ANaeonPlayerState>()->Context.ToLayer), MarginPx, MarginPx, 14.0f, Accent);
 	Print(Place, MarginPx + 110.0, MarginPx, 14.0f, Plain);
 }
 
@@ -75,7 +75,7 @@ void ANaeonHud::DrawFlight(const ANaeonPlayerController& Player, const ANaeonShi
 	const Naeon::FlightState& Flight = Ship.GetFlight();
 	const Naeon::Surroundings Place = Player.GetUniverse().GetSystem().Survey(Flight.Position);
 	const double Bottom = Canvas->SizeY - MarginPx;
-	Print(NaeonText::FlightMode(Flight, Ship.IsOnAutopilot()), MarginPx, Bottom - 104.0, 18.0f, Mark);
+	Print(NaeonText::FlightMode(Flight, Ship.IsOnAutopilot()), MarginPx, Bottom - 104.0, 18.0f, Accent);
 	Print(NaeonText::SpeedLine(Naeon::Length(Flight.Velocity), Naeon::SpeedLimit(Flight.Tier, Place, Ship.GetTuning())), MarginPx, Bottom - 74.0, 14.0f, Plain);
 	Print(NaeonText::AltitudeLine(Place.AltitudeM), MarginPx, Bottom - 50.0, 14.0f, Plain);
 	Print(NaeonText::ShipKeys(), MarginPx, Bottom - 16.0, 10.0f, Dim);
@@ -110,12 +110,12 @@ void ANaeonHud::DrawDestination(const ANaeonPlayerController& Player, const APaw
 	constexpr float HalfPx = 9.0f;
 	const float X = static_cast<float>(OnScreen.X);
 	const float Y = static_cast<float>(OnScreen.Y);
-	DrawLine(X - HalfPx, Y, X, Y - HalfPx, Mark, 2.0f);
-	DrawLine(X, Y - HalfPx, X + HalfPx, Y, Mark, 2.0f);
-	DrawLine(X + HalfPx, Y, X, Y + HalfPx, Mark, 2.0f);
-	DrawLine(X, Y + HalfPx, X - HalfPx, Y, Mark, 2.0f);
+	DrawLine(X - HalfPx, Y, X, Y - HalfPx, Accent, 2.0f);
+	DrawLine(X, Y - HalfPx, X + HalfPx, Y, Accent, 2.0f);
+	DrawLine(X + HalfPx, Y, X, Y + HalfPx, Accent, 2.0f);
+	DrawLine(X, Y + HalfPx, X - HalfPx, Y, Accent, 2.0f);
 	const double AwayM = Naeon::Distance(Universe.ToSystem(Pawn.GetActorLocation()), Anchor.Position);
-	Print(FString(UTF8_TO_TCHAR(System.Def().Locations[Index].Id.c_str())) + TEXT("  ") + NaeonText::Distance(AwayM), X, Y + 14.0, 11.0f, Mark, true);
+	Print(FString(UTF8_TO_TCHAR(System.Def().Locations[Index].Id.c_str())) + TEXT("  ") + NaeonText::Distance(AwayM), X, Y + 14.0, 11.0f, Accent, true);
 }
 
 void ANaeonHud::Print(const FString& Line, double X, double Y, float Size, const FLinearColor& Color, bool bCentered)

@@ -49,6 +49,7 @@ NAEON_TEST(SliceFromGateToNeighbourPad)
 	double TierTime[4] = {};
 	double Time = 0.0;
 	double PadLoadedAtM = 0.0;
+	int PadLoads = 0;
 	while (!Ship.bLanded && Time < 600.0)
 	{
 		const AutopilotOrder Order = FlyToLocation(Ship, Ark, North, Tuning);
@@ -63,6 +64,7 @@ NAEON_TEST(SliceFromGateToNeighbourPad)
 		if (std::find(Places.Load.begin(), Places.Load.end(), North) != Places.Load.end())
 		{
 			PadLoadedAtM = Distance(Ship.Position, Ark.Anchors()[static_cast<std::size_t>(North)].Position);
+			++PadLoads;
 		}
 		TryLand(Ship, Ark, Tuning);
 		Time += Frame;
@@ -72,6 +74,7 @@ NAEON_TEST(SliceFromGateToNeighbourPad)
 	CHECK(Ship.bLanded);
 	CHECK(Streamer.IsWanted(North) && Streamer.IsWanted(Approach));
 	CHECK(!Streamer.IsWanted(Flank));
+	CHECK(PadLoads == 1);
 	CHECK(PadLoadedAtM > 1500.0);
 	CHECK(Lod.VisibleLevelAt(Ark.Survey(Ship.Position).Up) == Lod.MaxLevel());
 	CHECK(Ark.LocationAt(Ship.Position) == North);

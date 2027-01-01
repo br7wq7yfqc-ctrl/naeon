@@ -98,11 +98,16 @@ private:
 		ShootOnceBelow(AltitudeM, 2.0e6, TEXT("2-orbit"));
 		ShootOnceBelow(AltitudeM, 3.0e4, TEXT("3-atmosphere"));
 		ShootOnceBelow(AltitudeM, 1.5e3, TEXT("4-approach"));
-		if (PadReadyAtM == 0.0 && Universe().IsLocationReady(North))
+		if (!Universe().IsLocationReady(North))
+		{
+			PadReadyAtM = 0.0;
+		}
+		else if (PadReadyAtM == 0.0)
 		{
 			PadReadyAtM = Naeon::Distance(Position(), System().Anchors()[North].Position);
 		}
-		if (AltitudeM < 200.0)
+		// The finest patches are built for a camera closer than 90 metres, and the camera hangs above the ship.
+		if (AltitudeM < 30.0)
 		{
 			Test.TestTrue(TEXT("The finest ground is ready before the ship comes down"), Universe().IsGroundReady(Position()));
 		}
