@@ -1,6 +1,6 @@
 {
   "version": "1.19",
-  "updated": "2026-08-15",
+  "updated": "2027-01-01",
   "rule": "locked only",
   "user": "77c65418-d257-47c3-8504-4540b6e0a754",
   "bucket": "neon",
@@ -1356,5 +1356,69 @@
   ],
   "note": "Manual rebuild started. #001 1p69s gROT Carrier cinematic. Generations Index wiped.",
   "positions_bound": 124,
-  "positions_unbound": 1
+  "positions_unbound": 1,
+  "generations_index": {
+    "status": "rebuilt_manual",
+    "date": "2027-01-01",
+    "key": "generations/catalog.json",
+    "previous_invalid": "generations/catalog.invalid-20260815.json",
+    "dump_reviewed": 576,
+    "dump_bound": 266,
+    "distinct_positions": 103,
+    "canon_copies_verified": 46,
+    "entries": 317
+  },
+  "hero_canon": [
+    {
+      "hero": "Медоед",
+      "id": "medoed",
+      "key": "generations/canon/hero/medoed/master.jpg",
+      "meta_key": "generations/canon/hero/medoed/meta.json",
+      "source": "Yandex Disk /GrokBot/gamedev/heroes v2/orthos/medoed_front.png",
+      "date": "2027-01-01",
+      "lock": true,
+      "canon": "Тёмно-синяя броня «Буря в Горах», светящийся </> на груди, без щита, без хвоста, открытые глаза, реалистичный мех. На боковой и задней ортопроекциях того же комплекта виден опущенный капюшон; на фронтальном master капюшон не надет на голову.",
+      "caveat": "hood_on_side_and_back"
+    },
+    {
+      "hero": "Эгида",
+      "id": "egida",
+      "key": "generations/canon/hero/egida/master.jpg",
+      "meta_key": "generations/canon/hero/egida/meta.json",
+      "source": "Yandex Disk /GrokBot/gamedev/heroes v2/orthos/egida_front.png",
+      "date": "2027-01-01",
+      "lock": true,
+      "canon": "Светлая броня, нагрудник, меха на груди нет, мех на голове и шее, кибер-руки, без щита, без хвоста, открытые глаза. На голову выше Медоеда."
+    },
+    {
+      "hero": "Феликс",
+      "id": "feliks",
+      "key": "generations/canon/hero/feliks/master.jpg",
+      "meta_key": "generations/canon/hero/feliks/meta.json",
+      "source": "Yandex Disk /GrokBot/gamedev/heroes v2/orthos/felix_front.png",
+      "date": "2027-01-01",
+      "lock": true,
+      "canon": "Снежный барс, серая броня, клинки на предплечьях, без хвоста, открытые глаза, реалистичный мех."
+    },
+    {
+      "hero": "Авиан",
+      "id": "avian",
+      "key": "generations/canon/hero/avian/master.jpg",
+      "meta_key": "generations/canon/hero/avian/meta.json",
+      "source": "Yandex Disk /GrokBot/gamedev/heroes v2/orthos/avian_front.png",
+      "date": "2027-01-01",
+      "lock": true,
+      "canon": "Кибернетические крылья: механический каркас и бронированные сегменты, без хвоста, открытые глаза."
+    },
+    {
+      "hero": "Урсус",
+      "id": "ursus",
+      "key": "generations/canon/hero/ursus/master.jpg",
+      "meta_key": "generations/canon/hero/ursus/meta.json",
+      "source": "Yandex Disk /GrokBot/gamedev/heroes v2/orthos/ursus_front.png",
+      "date": "2027-01-01",
+      "lock": true,
+      "canon": "Светлая броня, красный X на груди и плече, без щита, без хвоста, открытые глаза, реалистичный мех. На голову выше Эгиды."
+    }
+  ]
 }
