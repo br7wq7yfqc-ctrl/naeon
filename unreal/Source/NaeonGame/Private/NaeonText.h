@@ -14,6 +14,7 @@ FString FlightMode(const Naeon::FlightState& Flight, bool bAutopilot);
 FString SpeedLine(double SpeedMs, double LimitMs);
 FString AltitudeLine(double AltitudeM);
 FString ToShipLine(double ToShipM);
+FString GateSpoolLine(const FString& ToSystem, double LeftS);
 FString Reason(const Naeon::Refusal& Refusal);
 
 FString ShipKeys();

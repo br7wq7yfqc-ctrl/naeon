@@ -44,11 +44,40 @@ int StarSystem::LocationAt(const Vec3& Position) const
 	return -1;
 }
 
-Vec3 StarSystem::SpawnPosition() const
+int StarSystem::FindGate(std::string_view ToSystem) const
 {
 	const auto& Gates = Definition.Gates;
-	const auto It = std::find_if(Gates.begin(), Gates.end(), [this](const GateDef& Gate) { return Gate.ToSystem == Definition.Spawn.Gate; });
-	return It == Gates.end() ? Vec3{} : OrbitPosition(It->Orbit);
+	const auto It = std::find_if(Gates.begin(), Gates.end(), [ToSystem](const GateDef& Gate) { return Gate.ToSystem == ToSystem; });
+	return It == Gates.end() ? -1 : static_cast<int>(It - Gates.begin());
+}
+
+Vec3 StarSystem::GatePosition(int Gate) const
+{
+	return OrbitPosition(Definition.Gates[static_cast<std::size_t>(Gate)].Orbit);
+}
+
+int StarSystem::GateAt(const Vec3& Position) const
+{
+	for (std::size_t Index = 0; Index < Definition.Gates.size(); ++Index)
+	{
+		if (Distance(Position, GatePosition(static_cast<int>(Index))) < GateRingRadiusM)
+		{
+			return static_cast<int>(Index);
+		}
+	}
+	return -1;
+}
+
+Vec3 StarSystem::GateArrival(int Gate) const
+{
+	const Vec3 Position = GatePosition(Gate);
+	return Position + Normalized(Position) * (GateRingRadiusM + GateArrivalOffsetM);
+}
+
+Vec3 StarSystem::SpawnPosition() const
+{
+	const int Gate = FindGate(Definition.Spawn.Gate);
+	return Gate < 0 ? Vec3{} : GatePosition(Gate);
 }
 
 Surroundings StarSystem::Survey(const Vec3& Position) const

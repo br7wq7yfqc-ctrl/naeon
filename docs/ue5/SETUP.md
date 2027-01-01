@@ -64,7 +64,7 @@ setx UE-LocalDataCachePath E:\UE-DDC
 powershell -ExecutionPolicy Bypass -File .\Naeon.ps1 Test
 ```
 
-Автотест сам проходит срез: летит от гейта к Pad_North, садится, выходит из корабля и идёт к Pad_Approach. Отчёт, журнал и шесть снимков появятся в `unreal\Saved\SliceTest\<дата и время>`.
+Автотест сам проходит два полёта, каждый в своей игре. Сначала срез: от гейта к Pad_North, посадка, выход из корабля и путь к Pad_Approach. Затем гейт: из ARK в Helios Reach, посадка на Pad_Dawn и возвращение в ARK. Отчёт, журнал и снимки появятся в `unreal\Saved\SliceTest\<дата и время>`.
 
 **6. Играть.**
 

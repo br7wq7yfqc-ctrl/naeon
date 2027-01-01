@@ -16,6 +16,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
 
+#include <string>
+
 ANaeonShip::ANaeonShip()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -100,6 +102,8 @@ void ANaeonShip::Tick(float DeltaS)
 			}
 			bAutopilot &= !Flight.bLanded;
 		}
+		// Crossing replaces the system, so nothing below may use the reference taken at the start of the tick.
+		WatchGate(*Pilot, DeltaS);
 	}
 	Pose(Up, DeltaS);
 }
@@ -146,7 +150,10 @@ Naeon::FlightCommand ANaeonShip::FollowAutopilot(const ANaeonPlayerController& P
 	{
 		Naeon::TakeOff(Flight);
 	}
-	const Naeon::AutopilotOrder Order = Naeon::FlyToLocation(Flight, Pilot.GetUniverse().GetSystem(), Pilot.GetDestination(), Tuning);
+	const Naeon::StarSystem& System = Pilot.GetUniverse().GetSystem();
+	const Naeon::AutopilotOrder Order = Pilot.DestinationIsGate()
+		? Naeon::FlyToGate(Flight, System, Pilot.DestinationIndex(), Tuning)
+		: Naeon::FlyToLocation(Flight, System, Pilot.DestinationIndex(), Tuning);
 	Flight.Tier = Order.Tier;
 	if (IsLevel())
 	{
@@ -176,6 +183,78 @@ void ANaeonShip::MoveHull(const ANaeonPlayerController& Pilot)
 		Flight.Position = Pilot.GetUniverse().ToSystem(GetActorLocation());
 		Flight.Velocity += Normal * FMath::Max(0.0, -Naeon::Dot(Flight.Velocity, Normal));
 	}
+}
+
+void ANaeonShip::WatchGate(ANaeonPlayerController& Pilot, float DeltaS)
+{
+	const Naeon::StarSystem& System = Pilot.GetUniverse().GetSystem();
+	const int32 Inside = System.GateAt(Flight.Position);
+	if (Inside < 0)
+	{
+		bLeftGate = true;
+		SpoolGate = INDEX_NONE;
+		SpoolLeftS = 0.0;
+		RefusedGate = INDEX_NONE;
+		GateTarget.Reset();
+		return;
+	}
+	if (!bLeftGate || Flight.bLanded)
+	{
+		return;
+	}
+
+	const Naeon::GateDef& Gate = System.Def().Gates[static_cast<std::size_t>(Inside)];
+	if (const Naeon::Refusal Refusal = Naeon::CheckGate(Gate, Naeon::Length(Flight.Velocity)))
+	{
+		SpoolGate = INDEX_NONE;
+		SpoolLeftS = 0.0;
+		GateTarget.Reset();
+		if (RefusedGate != Inside)
+		{
+			Pilot.ShowRefusal(Refusal);
+			RefusedGate = Inside;
+		}
+		return;
+	}
+
+	if (SpoolGate != Inside)
+	{
+		SpoolGate = Inside;
+		SpoolLeftS = Naeon::GateSpoolS;
+		GateTarget = UTF8_TO_TCHAR(Gate.ToSystem.c_str());
+	}
+	SpoolLeftS -= DeltaS;
+	if (SpoolLeftS <= 0.0)
+	{
+		CrossGate(Pilot, Inside);
+	}
+}
+
+void ANaeonShip::CrossGate(ANaeonPlayerController& Pilot, int32 Gate)
+{
+	UNaeonUniverseSubsystem& Universe = Pilot.GetUniverse();
+	const FString From = UTF8_TO_TCHAR(Universe.GetSystem().Def().Id.c_str());
+	const FString To = UTF8_TO_TCHAR(Universe.GetSystem().Def().Gates[static_cast<std::size_t>(Gate)].ToSystem.c_str());
+	const double SpeedMs = FMath::Clamp(Naeon::Length(Flight.Velocity), 20.0, Naeon::GateMaxSpeedMs);
+	SpoolGate = INDEX_NONE;
+	SpoolLeftS = 0.0;
+	GateTarget.Reset();
+	if (!Universe.EnterSystem(To))
+	{
+		return;
+	}
+
+	const Naeon::StarSystem& Arrived = Universe.GetSystem();
+	const int32 Paired = Arrived.FindGate(std::string(TCHAR_TO_UTF8(*From)));
+	Flight.Position = Arrived.GateArrival(Paired);
+	Flight.Velocity = Naeon::Normalized(Flight.Position) * SpeedMs;
+	Flight.Tier = Naeon::TravelTier::Scm;
+	Flight.bLanded = false;
+	SetActorLocation(Universe.ToWorld(Flight.Position), false, nullptr, ETeleportType::TeleportPhysics);
+	bLeftGate = true;
+	RefusedGate = INDEX_NONE;
+	Pilot.SetDestination(Arrived.FindLocation(Arrived.Def().Spawn.Destination));
+	bAutopilot = false;
 }
 
 void ANaeonShip::Pose(const Naeon::Vec3& Up, float DeltaS)

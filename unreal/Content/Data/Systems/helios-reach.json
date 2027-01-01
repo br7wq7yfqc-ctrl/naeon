@@ -1,0 +1,24 @@
+{
+	"id": "Helios Reach",
+	"star": {"id": "Helios", "radius_km": 32000, "temperature_k": 5200},
+	"bodies": [
+		{
+			"id": "Dawn", "owner": "Neutral",
+			"orbit_km": 6000000, "angle_deg": 40, "inclination_deg": 2,
+			"radius_km": 420, "gravity_ms2": 8.0,
+			"atmosphere_km": 36, "dense_atmosphere_km": 5,
+			"terrain": {"seed": 19007, "relief_m": 4500, "detail_m": 6}
+		}
+	],
+	"gates": [
+		{"to": "ARK", "state": "open", "orbit_km": 16000000, "angle_deg": 210, "inclination_deg": -2}
+	],
+	"locations": [
+		{
+			"id": "Pad_Dawn", "site_pin": "SITE_HELIOS_DAWN_SCAFFOLD", "body": "Dawn",
+			"lat_deg": 12.0, "lon_deg": 40.0, "heading_deg": 0,
+			"flat_radius_m": 110, "blend_radius_m": 180, "load_radius_m": 1500, "unload_radius_m": 1750
+		}
+	],
+	"spawn": {"gate": "ARK", "destination": "Pad_Dawn"}
+}

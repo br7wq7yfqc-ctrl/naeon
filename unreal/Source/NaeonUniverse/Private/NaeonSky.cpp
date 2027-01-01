@@ -72,6 +72,14 @@ ANaeonSky::ANaeonSky()
 	}
 }
 
+void ANaeonSky::ForgetBody()
+{
+	AtmosphereBody = INDEX_NONE;
+	Atmosphere->SetVisibility(false);
+	SkyLight->SetRealTimeCapture(false);
+	LightDirection = FVector::ZeroVector;
+}
+
 void ANaeonSky::Follow(const UNaeonUniverseSubsystem& Universe, const Naeon::Vec3& Viewer)
 {
 	const Naeon::StarSystem& System = Universe.GetSystem();

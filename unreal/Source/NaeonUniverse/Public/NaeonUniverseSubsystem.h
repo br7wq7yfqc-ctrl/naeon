@@ -7,12 +7,13 @@
 
 #include "NaeonUniverseSubsystem.generated.h"
 
+class ANaeonGate;
 class ANaeonLocation;
 class ANaeonPlanet;
 class ANaeonSky;
 
-// Keeps one star system in a world: ground, sky and the locations around every player. The world itself is never
-// reloaded while players travel inside the system.
+// Keeps one star system in a world: ground, sky, gates and the locations around every player. The world itself is never
+// reloaded while players travel inside the system or cross a gate.
 UCLASS(Config = Game)
 class NAEONUNIVERSE_API UNaeonUniverseSubsystem : public UTickableWorldSubsystem
 {
@@ -28,6 +29,10 @@ public:
 	bool IsLoaded() const { return System.IsValid(); }
 	const Naeon::StarSystem& GetSystem() const { return *System; }
 
+	// Replaces the planets, gates and locations. The world stays the same. False when the file is missing,
+	// broken, or has no gate back to the system the player is leaving.
+	bool EnterSystem(const FString& Id);
+
 	// The only crossing between world and system positions. The star is at the world origin.
 	FVector ToWorld(const Naeon::Vec3& SystemM) const { return NaeonUnits::ToCm(SystemM); }
 	Naeon::Vec3 ToSystem(const FVector& WorldCm) const { return NaeonUnits::ToMetres(WorldCm); }
@@ -42,6 +47,9 @@ protected:
 private:
 	std::vector<Naeon::Viewer> CollectViewers() const;
 	void StreamLocations(const std::vector<Naeon::Viewer>& Viewers);
+	bool ReadSystem(const FString& Id, Naeon::SystemDef& Out) const;
+	void SpawnSystem();
+	void ClearSystem();
 
 	UPROPERTY(Config)
 	FString SystemId;
@@ -52,6 +60,9 @@ private:
 	// By index in the system file; null while the location is not in memory.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ANaeonLocation>> Locations;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ANaeonGate>> Gates;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ANaeonSky> Sky;

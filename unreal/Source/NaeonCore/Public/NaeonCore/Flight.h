@@ -22,6 +22,8 @@ enum class RefusalCode : std::uint8_t
 	GroundTooSteep,  // degrees
 	NotLanded,
 	TooFarFromShip,  // metres
+	GateTooFast,     // metres per second
+	GateDormant,
 };
 
 // A refusal always carries the numbers of the unmet condition so that the UI can name it.
@@ -90,6 +92,8 @@ NAEONCORE_API void StepFlight(FlightState& State, const FlightCommand& Command, 
 NAEONCORE_API Refusal TryLand(FlightState& State, const StarSystem& System, const FlightTuning& Tuning);
 NAEONCORE_API void TakeOff(FlightState& State);
 NAEONCORE_API Refusal CheckBoarding(const FlightState& State, double ToShipM, const FlightTuning& Tuning);
+// Open, infected and contested gates accept a slow ship. Infection stacks wait for combat.
+NAEONCORE_API Refusal CheckGate(const GateDef& Gate, double SpeedMs);
 
 struct AutopilotOrder
 {
@@ -99,4 +103,7 @@ struct AutopilotOrder
 
 // Flies to a location and sets the ship down on it, from anywhere in the system.
 NAEONCORE_API AutopilotOrder FlyToLocation(const FlightState& State, const StarSystem& System, int Location, const FlightTuning& Tuning);
+
+// Flies into a gate ring and stays under the crossing speed.
+NAEONCORE_API AutopilotOrder FlyToGate(const FlightState& State, const StarSystem& System, int Gate, const FlightTuning& Tuning);
 }

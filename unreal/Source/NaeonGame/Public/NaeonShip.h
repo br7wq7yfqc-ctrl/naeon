@@ -27,6 +27,10 @@ public:
 	bool IsOnAutopilot() const { return bAutopilot; }
 	void SetAutopilot(bool bOn) { bAutopilot = bOn; }
 
+	// Seconds left of the gate spool, 0 when the gate is idle. ToSystem is empty then.
+	double GetGateSpoolS() const { return SpoolLeftS; }
+	const FString& GetGateTarget() const { return GateTarget; }
+
 	virtual void Tick(float DeltaS) override;
 	virtual FVector GetVelocity() const override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Component) override;
@@ -38,6 +42,8 @@ private:
 	Naeon::FlightCommand ReadControls(const ANaeonPlayerController& Pilot, const Naeon::Vec3& Up, float DeltaS);
 	Naeon::FlightCommand FollowAutopilot(const ANaeonPlayerController& Pilot, const Naeon::Vec3& Up, float DeltaS);
 	void MoveHull(const ANaeonPlayerController& Pilot);
+	void WatchGate(ANaeonPlayerController& Pilot, float DeltaS);
+	void CrossGate(ANaeonPlayerController& Pilot, int32 Gate);
 	void Pose(const Naeon::Vec3& Up, float DeltaS);
 
 	bool IsLevel() const { return Flight.Tier == Naeon::TravelTier::Hover; }
@@ -61,4 +67,11 @@ private:
 	FQuat View = FQuat::Identity;
 	Naeon::SurfaceView LevelView;
 	bool bAutopilot = false;
+
+	// Spawn puts the ship inside the gate, so a crossing starts only after the ship has left the ring.
+	bool bLeftGate = false;
+	int32 SpoolGate = INDEX_NONE;
+	double SpoolLeftS = 0.0;
+	int32 RefusedGate = INDEX_NONE;
+	FString GateTarget;
 };

@@ -91,6 +91,11 @@ FString NaeonText::ToShipLine(double ToShipM)
 	return TEXT("До корабля ") + Distance(ToShipM);
 }
 
+FString NaeonText::GateSpoolLine(const FString& ToSystem, double LeftS)
+{
+	return TEXT("Гейт в ") + ToSystem + TEXT(", раскрутка ") + Number(LeftS, 1) + TEXT(" с");
+}
+
 FString NaeonText::Reason(const Naeon::Refusal& Refusal)
 {
 	const double Actual = Refusal.Actual;
@@ -115,6 +120,10 @@ FString NaeonText::Reason(const Naeon::Refusal& Refusal)
 		return TEXT("Выйти можно только после посадки");
 	case Naeon::RefusalCode::TooFarFromShip:
 		return TEXT("До корабля ") + Distance(Actual) + TEXT(", на борт можно подняться с ") + Distance(Required);
+	case Naeon::RefusalCode::GateTooFast:
+		return TEXT("Гейт принимает не быстрее ") + Speed(Required) + TEXT(", сейчас ") + Speed(Actual);
+	case Naeon::RefusalCode::GateDormant:
+		return TEXT("Гейт спит, пройти через него пока нельзя");
 	default:
 		return {};
 	}

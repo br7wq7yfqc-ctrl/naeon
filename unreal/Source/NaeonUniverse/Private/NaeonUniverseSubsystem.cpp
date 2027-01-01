@@ -1,5 +1,6 @@
 #include "NaeonUniverseSubsystem.h"
 
+#include "NaeonGate.h"
 #include "NaeonLocation.h"
 #include "NaeonPlanet.h"
 #include "NaeonSky.h"
@@ -13,26 +14,36 @@
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
 
+#include <string>
+
 void UNaeonUniverseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
 	// Here and not in OnWorldBeginPlay: players are spawned in between and need the system to find their place.
-	const FString File = FPaths::ProjectContentDir() / TEXT("Data/Systems") / SystemId.ToLower().Replace(TEXT(" "), TEXT("-")) + TEXT(".json");
+	Naeon::SystemDef Def;
+	if (ReadSystem(SystemId, Def))
+	{
+		System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	}
+}
+
+bool UNaeonUniverseSubsystem::ReadSystem(const FString& Id, Naeon::SystemDef& Out) const
+{
+	const FString File = FPaths::ProjectContentDir() / TEXT("Data/Systems") / Id.ToLower().Replace(TEXT(" "), TEXT("-")) + TEXT(".json");
 	TArray<uint8> Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *File))
 	{
 		UE_LOG(LogNaeonUniverse, Error, TEXT("Cannot read star system %s"), *File);
-		return;
+		return false;
 	}
-	Naeon::SystemDef Def;
 	std::string Error;
-	if (!Naeon::LoadSystem(std::string_view(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<std::size_t>(Bytes.Num())), Def, Error))
+	if (!Naeon::LoadSystem(std::string_view(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<std::size_t>(Bytes.Num())), Out, Error))
 	{
 		UE_LOG(LogNaeonUniverse, Error, TEXT("%s: %s"), *File, UTF8_TO_TCHAR(Error.c_str()));
-		return;
+		return false;
 	}
-	System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	return true;
 }
 
 void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
@@ -45,7 +56,16 @@ void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
 
 	// The default KillZ is ten kilometres below the star, and so is half of the system.
 	World.GetWorldSettings()->bEnableWorldBoundsChecks = false;
+	SpawnSystem();
+	if (World.GetNetMode() != NM_DedicatedServer)
+	{
+		Sky = World.SpawnActor<ANaeonSky>();
+	}
+}
 
+void UNaeonUniverseSubsystem::SpawnSystem()
+{
+	UWorld& World = *GetWorld();
 	const int32 BodyCount = static_cast<int32>(System->Bodies().size());
 	for (int32 Index = 0; Index < BodyCount; ++Index)
 	{
@@ -54,10 +74,76 @@ void UNaeonUniverseSubsystem::OnWorldBeginPlay(UWorld& World)
 		Planets.Add(Planet);
 	}
 	Locations.SetNum(static_cast<int32>(System->Anchors().size()));
-	if (World.GetNetMode() != NM_DedicatedServer)
+	const int32 GateCount = static_cast<int32>(System->Def().Gates.size());
+	for (int32 Index = 0; Index < GateCount; ++Index)
 	{
-		Sky = World.SpawnActor<ANaeonSky>();
+		ANaeonGate* Gate = World.SpawnActor<ANaeonGate>(ToWorld(System->GatePosition(Index)), FRotator::ZeroRotator);
+		Gate->Init(System->Def().Gates[static_cast<std::size_t>(Index)]);
+		Gates.Add(Gate);
 	}
+}
+
+void UNaeonUniverseSubsystem::ClearSystem()
+{
+	for (ANaeonLocation* Location : Locations)
+	{
+		if (Location)
+		{
+			Location->Destroy();
+		}
+	}
+	Locations.Reset();
+	for (ANaeonPlanet* Planet : Planets)
+	{
+		if (Planet)
+		{
+			Planet->Destroy();
+		}
+	}
+	Planets.Reset();
+	for (ANaeonGate* Gate : Gates)
+	{
+		if (Gate)
+		{
+			Gate->Destroy();
+		}
+	}
+	Gates.Reset();
+	Streamer = Naeon::LocationStreamer();
+}
+
+bool UNaeonUniverseSubsystem::EnterSystem(const FString& Id)
+{
+	if (!IsLoaded() || !GetWorld() || !GetWorld()->HasBegunPlay())
+	{
+		return false;
+	}
+	if (Id.Equals(UTF8_TO_TCHAR(System->Def().Id.c_str()), ESearchCase::CaseSensitive))
+	{
+		return true;
+	}
+	Naeon::SystemDef Def;
+	if (!ReadSystem(Id, Def))
+	{
+		return false;
+	}
+	const FString Leaving = UTF8_TO_TCHAR(System->Def().Id.c_str());
+	Naeon::StarSystem Next(Def);
+	const FString Back = UTF8_TO_TCHAR(System->Def().Id.c_str());
+	if (Next.FindGate(std::string(TCHAR_TO_UTF8(*Back))) < 0)
+	{
+		UE_LOG(LogNaeonUniverse, Error, TEXT("%s has no gate back to %s"), *Id, *Leaving);
+		return false;
+	}
+	ClearSystem();
+	System = MakeShared<Naeon::StarSystem, ESPMode::ThreadSafe>(MoveTemp(Def));
+	SpawnSystem();
+	if (Sky)
+	{
+		Sky->ForgetBody();
+	}
+	UE_LOG(LogNaeonUniverse, Log, TEXT("Entered %s from %s"), *Id, *Leaving);
+	return true;
 }
 
 void UNaeonUniverseSubsystem::Tick(float DeltaS)

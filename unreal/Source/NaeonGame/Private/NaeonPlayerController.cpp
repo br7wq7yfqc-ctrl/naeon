@@ -16,6 +16,22 @@ const UNaeonUniverseSubsystem& ANaeonPlayerController::GetUniverse() const
 	return *GetWorld()->GetSubsystem<UNaeonUniverseSubsystem>();
 }
 
+UNaeonUniverseSubsystem& ANaeonPlayerController::GetUniverse()
+{
+	return *GetWorld()->GetSubsystem<UNaeonUniverseSubsystem>();
+}
+
+bool ANaeonPlayerController::DestinationIsGate() const
+{
+	return GetUniverse().IsLoaded() && Destination >= static_cast<int32>(GetUniverse().GetSystem().Anchors().size());
+}
+
+int32 ANaeonPlayerController::DestinationIndex() const
+{
+	const int32 Locations = static_cast<int32>(GetUniverse().GetSystem().Anchors().size());
+	return DestinationIsGate() ? Destination - Locations : Destination;
+}
+
 void ANaeonPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -88,6 +104,8 @@ void ANaeonPlayerController::SelectNextDestination()
 {
 	if (GetUniverse().IsLoaded())
 	{
-		Destination = (Destination + 1) % static_cast<int32>(GetUniverse().GetSystem().Anchors().size());
+		const Naeon::StarSystem& System = GetUniverse().GetSystem();
+		const int32 Count = static_cast<int32>(System.Anchors().size() + System.Def().Gates.size());
+		Destination = Count > 0 ? (Destination + 1) % Count : INDEX_NONE;
 	}
 }

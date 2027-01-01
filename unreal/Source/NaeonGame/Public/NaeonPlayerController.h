@@ -17,10 +17,13 @@ class NAEONGAME_API ANaeonPlayerController : public APlayerController
 public:
 	const UNaeonInput& GetInput() const { return *Input; }
 	const UNaeonUniverseSubsystem& GetUniverse() const;
+	UNaeonUniverseSubsystem& GetUniverse();
 
-	// Index of a location in the system file, -1 when the system has none.
+	// Locations first, then gates. -1 when the system has neither.
 	int32 GetDestination() const { return Destination; }
-	void SetDestination(int32 Location) { Destination = Location; }
+	void SetDestination(int32 Target) { Destination = Target; }
+	bool DestinationIsGate() const;
+	int32 DestinationIndex() const;
 
 	// The answer is a new pawn or a refusal on the screen.
 	void RequestLayer(FName Layer) { ServerRequestLayer(Layer); }

@@ -9,6 +9,13 @@
 
 namespace Naeon
 {
+// docs/design/GALAXY_LAYER_PLAN.md 6.4. The ring radius is a working value until a gate model exists.
+inline constexpr double GateRingRadiusM = 800.0;
+inline constexpr double GateMaxSpeedMs = 100.0;
+inline constexpr double GateSpoolS = 2.0;
+// Arrival sits outside the ring, so the ship does not fall straight back through.
+inline constexpr double GateArrivalOffsetM = 2000.0;
+
 // What a ship or a walker needs to know about the place it is in.
 struct Surroundings
 {
@@ -50,6 +57,11 @@ public:
 	int FindLocation(std::string_view Id) const;
 	// The location on whose levelled ground the point is, -1 between locations.
 	int LocationAt(const Vec3& Position) const;
+	int FindGate(std::string_view ToSystem) const;
+	Vec3 GatePosition(int Gate) const;
+	// Gate whose ring contains the point, -1 outside every ring.
+	int GateAt(const Vec3& Position) const;
+	Vec3 GateArrival(int Gate) const;
 	Vec3 SpawnPosition() const;
 	Surroundings Survey(const Vec3& Position) const;
 

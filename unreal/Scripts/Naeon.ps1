@@ -218,31 +218,40 @@ function Invoke-SliceTest([string]$EnginePath) {
 		Remove-Item $Shots -Recurse -Force
 	}
 
-	$Arguments = "`"$Project`" -game -RenderOffScreen -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash -nosound " +
-		"-ExecCmds=`"Automation RunTest Naeon;Quit`" -ReportExportPath=`"$Results`" -abslog=`"$Results\Naeon.log`""
-	$Process = Start-Process (Join-Path $EnginePath 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe') -ArgumentList $Arguments -PassThru -NoNewWindow
-	# Without this read Windows PowerShell loses the exit code.
-	$null = $Process.Handle
-	# The first start compiles the engine's shaders.
-	if (-not $Process.WaitForExit(60 * 60 * 1000)) {
-		$Process.Kill()
-		throw "Автотест не закончился за час. Журнал: $Results\Naeon.log"
-	}
-	if (Test-Path $Shots) {
-		Move-Item (Join-Path $Shots '*') $Results
-	}
+	# Each test starts its own game: the gate test needs the ship at the spawn gate, and the slice ends on foot.
+	$Failed = $false
+	foreach ($Name in @('Naeon.Slice.GateToNeighbourPad', 'Naeon.Gate.ArkToHeliosAndBack')) {
+		$Folder = Join-Path $Results ($Name.Split('.')[-1])
+		New-Item $Folder -ItemType Directory | Out-Null
+		$Arguments = "`"$Project`" -game -RenderOffScreen -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash -nosound " +
+			"-ExecCmds=`"Automation RunTest $Name;Quit`" -ReportExportPath=`"$Folder`" -abslog=`"$Folder\Naeon.log`""
+		$Process = Start-Process (Join-Path $EnginePath 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe') -ArgumentList $Arguments -PassThru -NoNewWindow
+		# Without this read Windows PowerShell loses the exit code.
+		$null = $Process.Handle
+		# The first start compiles the engine's shaders.
+		if (-not $Process.WaitForExit(60 * 60 * 1000)) {
+			$Process.Kill()
+			throw "Автотест не закончился за час. Журнал: $Folder\Naeon.log"
+		}
+		if (Test-Path $Shots) {
+			Move-Item (Join-Path $Shots '*') $Folder
+		}
 
-	$Index = Join-Path $Results 'index.json'
-	if (-not (Test-Path $Index)) {
-		throw "Игра закрылась без отчёта, код $($Process.ExitCode). Журнал: $Results\Naeon.log"
-	}
-	$Report = Get-Content $Index -Raw -Encoding UTF8 | ConvertFrom-Json
-	foreach ($Test in $Report.tests) {
-		Write-Host "`n$($Test.fullTestPath): $($Test.state)"
-		$Test.entries | ForEach-Object { Write-Host "  $($_.event.type): $($_.event.message)" }
+		$Index = Join-Path $Folder 'index.json'
+		if (-not (Test-Path $Index)) {
+			throw "Игра закрылась без отчёта, код $($Process.ExitCode). Журнал: $Folder\Naeon.log"
+		}
+		$Report = Get-Content $Index -Raw -Encoding UTF8 | ConvertFrom-Json
+		foreach ($Test in $Report.tests) {
+			Write-Host "`n$($Test.fullTestPath): $($Test.state)"
+			$Test.entries | ForEach-Object { Write-Host "  $($_.event.type): $($_.event.message)" }
+		}
+		if ($Report.failed -or $Report.notRun -or -not ($Report.succeeded + $Report.succeededWithWarnings)) {
+			$Failed = $true
+		}
 	}
 	Write-Host "`nОтчёт, журнал и снимки: $Results"
-	if ($Report.failed -or $Report.notRun -or -not ($Report.succeeded + $Report.succeededWithWarnings)) {
+	if ($Failed) {
 		throw 'Автотест не пройден.'
 	}
 	Write-Host 'Автотест пройден.' -ForegroundColor Green

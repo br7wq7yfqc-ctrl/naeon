@@ -110,6 +110,42 @@ Vec3 CruiseHeading(const Vec3& From, const Vec3& Goal, const StarSystem& System)
 	}
 	return Heading;
 }
+
+bool SegmentHitsSphere(const Vec3& From, const Vec3& To, const Vec3& Center, double RadiusM)
+{
+	const Vec3 Delta = To - From;
+	const double Len2 = Dot(Delta, Delta);
+	const double Along = Len2 > 0.0 ? std::clamp(Dot(Center - From, Delta) / Len2, 0.0, 1.0) : 0.0;
+	return Distance(From + Delta * Along, Center) < RadiusM;
+}
+
+// The straight way to the goal goes through a body, relief included. The star is left to CruiseHeading.
+bool PathHitsBody(const Vec3& From, const Vec3& To, const StarSystem& System)
+{
+	for (const StarSystem::Body& Body : System.Bodies())
+	{
+		if (SegmentHitsSphere(From, To, Body.Position, Body.Def.RadiusM + Body.Def.Terrain.ReliefM))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// StepFlight brakes harder as speed grows, so the stop is far shorter than SCM braking would need.
+double BrakeDistance(double SpeedMs, const FlightTuning& Tuning)
+{
+	double Accel = Tuning.ScmAccelMs2;
+	if (SpeedMs > Tuning.ScmMaxMs)
+	{
+		Accel = std::max(Accel, BrakeReserve * Tuning.NavGain * SpeedMs);
+	}
+	if (SpeedMs > Tuning.NavMaxMs)
+	{
+		Accel = std::max(Accel, BrakeReserve * Tuning.CruiseGain * SpeedMs);
+	}
+	return SpeedMs * SpeedMs / (2.0 * Accel);
+}
 }
 
 double SpeedLimit(TravelTier Tier, const Surroundings& Place, const FlightTuning& Tuning)
@@ -214,6 +250,15 @@ Refusal CheckBoarding(const FlightState& State, double ToShipM, const FlightTuni
 	return ToShipM > Tuning.BoardingRangeM ? Refusal{RefusalCode::TooFarFromShip, ToShipM, Tuning.BoardingRangeM} : Refusal{};
 }
 
+Refusal CheckGate(const GateDef& Gate, double SpeedMs)
+{
+	if (Gate.State == GateState::Dormant)
+	{
+		return {RefusalCode::GateDormant, 0.0, 0.0};
+	}
+	return SpeedMs > GateMaxSpeedMs ? Refusal{RefusalCode::GateTooFast, SpeedMs, GateMaxSpeedMs} : Refusal{};
+}
+
 AutopilotOrder FlyToLocation(const FlightState& State, const StarSystem& System, int Location, const FlightTuning& Tuning)
 {
 	const StarSystem::Anchor& Pad = System.Anchors()[static_cast<std::size_t>(Location)];
@@ -257,5 +302,45 @@ AutopilotOrder FlyToLocation(const FlightState& State, const StarSystem& System,
 	const Vec3 ToHold = Pad.Position + PadUp * HoldHeightM - State.Position;
 	const double StoppingMs = std::sqrt(0.8 * Tuning.ScmAccelMs2 * Length(ToHold));
 	return {{ToHold, Tier == TravelTier::Nav ? 1.0 : StoppingMs / Tuning.ScmMaxMs}, Tier};
+}
+
+AutopilotOrder FlyToGate(const FlightState& State, const StarSystem& System, int Gate, const FlightTuning& Tuning)
+{
+	const Vec3 Goal = System.GatePosition(Gate);
+	const Vec3 ToGoal = Goal - State.Position;
+	const double AwayM = Length(ToGoal);
+	const Surroundings Place = System.Survey(State.Position);
+	const double SpeedMs = Length(State.Velocity);
+	// Stay inside the ring while the gate spools, slower than the crossing limit.
+	constexpr double CrossMs = 0.7 * GateMaxSpeedMs;
+	if (AwayM < GateRingRadiusM)
+	{
+		return {{ToGoal, CrossMs / Tuning.ScmMaxMs}, TravelTier::Scm};
+	}
+
+	// Climb out of the mass lock before turning to a distant gate: near the ground NAV is slow, and the line to the gate meets the body.
+	const bool bClimbOut = Place.Body >= 0 && AwayM > 100000.0
+		&& (Place.MassLockMarginM <= 0.0 || Place.AltitudeM < Place.DenseAtmosphereM || PathHitsBody(State.Position, Goal, System));
+	if (bClimbOut)
+	{
+		return {{Place.Up, 1.0}, AllowedTier(TravelTier::Nav, Place, Tuning)};
+	}
+
+	const double StopM = BrakeDistance(SpeedMs, Tuning);
+	// Cruise covers thousands of kilometres in one frame, so the ship leaves it with room to brake.
+	const double LeaveCruiseM = StopM + SpeedMs * 4.0 + 80000.0;
+	if (Place.MassLockMarginM > 0.0 && AwayM > LeaveCruiseM)
+	{
+		return {{CruiseHeading(State.Position, Goal, System), 1.0}, TravelTier::Cruise};
+	}
+
+	TravelTier Tier = AllowedTier(TravelTier::Nav, Place, Tuning);
+	if (AwayM < 25000.0 || StopM + 4000.0 > AwayM)
+	{
+		Tier = TravelTier::Scm;
+	}
+	const double LimitMs = SpeedLimit(Tier, Place, Tuning);
+	const double WantedMs = std::min(LimitMs, std::max(CrossMs, std::sqrt(2.0 * Tuning.ScmAccelMs2 * std::max(0.0, AwayM - GateRingRadiusM))));
+	return {{ToGoal, std::min(1.0, WantedMs / LimitMs)}, Tier};
 }
 }

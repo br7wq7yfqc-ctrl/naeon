@@ -79,6 +79,10 @@ void ANaeonHud::DrawFlight(const ANaeonPlayerController& Player, const ANaeonShi
 	Print(NaeonText::FlightMode(Flight, Ship.IsOnAutopilot()), MarginPx, Bottom - 104.0, 18.0f, Accent);
 	Print(NaeonText::SpeedLine(Naeon::Length(Flight.Velocity), Naeon::SpeedLimit(Flight.Tier, Place, Ship.GetTuning())), MarginPx, Bottom - 74.0, 14.0f, Plain);
 	Print(NaeonText::AltitudeLine(Place.AltitudeM), MarginPx, Bottom - 50.0, 14.0f, Plain);
+	if (Ship.GetGateSpoolS() > 0.0)
+	{
+		Print(NaeonText::GateSpoolLine(Ship.GetGateTarget(), Ship.GetGateSpoolS()), MarginPx, Bottom - 128.0, 14.0f, Accent);
+	}
 	Print(NaeonText::ShipKeys(), MarginPx, Bottom - 16.0, 10.0f, Dim);
 }
 
@@ -101,9 +105,10 @@ void ANaeonHud::DrawDestination(const ANaeonPlayerController& Player, const APaw
 	{
 		return;
 	}
-	constexpr double MarkHeightM = 12.0;
-	const Naeon::StarSystem::Anchor& Anchor = System.Anchors()[Index];
-	const FVector OnScreen = Project(Universe.ToWorld(Anchor.Position + Anchor.Frame.Up * MarkHeightM), false);
+	const bool bGate = Player.DestinationIsGate();
+	const int32 Target = Player.DestinationIndex();
+	const Naeon::Vec3 Mark = bGate ? System.GatePosition(Target) : System.Anchors()[Target].Position + System.Anchors()[Target].Frame.Up * 12.0;
+	const FVector OnScreen = Project(Universe.ToWorld(Mark), false);
 	if (OnScreen.Z <= 0.0)
 	{
 		return;
@@ -115,8 +120,11 @@ void ANaeonHud::DrawDestination(const ANaeonPlayerController& Player, const APaw
 	DrawLine(X, Y - HalfPx, X + HalfPx, Y, Accent, 2.0f);
 	DrawLine(X + HalfPx, Y, X, Y + HalfPx, Accent, 2.0f);
 	DrawLine(X, Y + HalfPx, X - HalfPx, Y, Accent, 2.0f);
-	const double AwayM = Naeon::Distance(Universe.ToSystem(Pawn.GetActorLocation()), Anchor.Position);
-	Print(FString(UTF8_TO_TCHAR(System.Def().Locations[Index].Id.c_str())) + TEXT("  ") + NaeonText::Distance(AwayM), X, Y + 14.0, 11.0f, Accent, true);
+	const double AwayM = Naeon::Distance(Universe.ToSystem(Pawn.GetActorLocation()), bGate ? System.GatePosition(Target) : System.Anchors()[Target].Position);
+	const FString Name = bGate
+		? FString(UTF8_TO_TCHAR(System.Def().Gates[Target].ToSystem.c_str()))
+		: FString(UTF8_TO_TCHAR(System.Def().Locations[Target].Id.c_str()));
+	Print(Name + TEXT("  ") + NaeonText::Distance(AwayM), X, Y + 14.0, 11.0f, Accent, true);
 }
 
 void ANaeonHud::Print(const FString& Line, double X, double Y, float Size, const FLinearColor& Color, bool bCentered)
